@@ -15,16 +15,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Install dependencies
         run: npm install
 
-      - name: Build APK
+      - name: Start EAS Android preview build
         uses: expo/expo-github-action@v8
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
-      - name: Start EAS Android preview build
+      - name: Build APK
         run: eas build --platform android --profile preview --non-interactive
