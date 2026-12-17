@@ -16,6 +16,11 @@
     "plugins": [],
     "experiments": {
       "tsconfigPaths": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "438b20ef-2558-47ba-8e1d-54010180cf90"
+      }
     }
   }
 }
