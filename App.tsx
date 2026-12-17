@@ -204,13 +204,20 @@ export default function App() {
       active = false;
     };
   }, [d.calendar, now, selected.slice(0, 7), ready, locked]);
-  async function refresh() {
+  async function refresh(checkOnly = false) {
     if (syncing.current) return;
     syncing.current = true;
     spin(true);
     try {
       for (const l of latest.current.links) {
         try {
+          if (
+            checkOnly &&
+            l.updated &&
+            Date.now() - Date.parse(l.updated) < 14400000 &&
+            !(await bank.changed(l))
+          )
+            continue;
           const apply = await bank.sync(l);
           change(apply(latest.current));
         } catch {
@@ -227,12 +234,7 @@ export default function App() {
     }
   }
   useEffect(() => {
-    if (
-      ready &&
-      !locked &&
-      d.links.some((l) => !l.updated || now - Date.parse(l.updated) > 14400000)
-    )
-      void refresh();
+    if (ready && !locked && d.links.length > 0) void refresh(true);
   }, [ready, locked, Math.floor(now / 900000)]);
   const unlock = async () => {
     if (
@@ -561,8 +563,13 @@ export default function App() {
               d.accounts.find((a) => a.id === v.account)?.usd))
         )
           throw Error();
+        if (
+          v.match &&
+          !latest.current.tx.some((x) => x.id === v.match && !x.match)
+        )
+          throw Error();
         const tx = v.match
-          ? d.tx.map((x) =>
+          ? latest.current.tx.map((x) =>
               x.id === v.match
                 ? { ...x, match, category: shopping ? "Groceries" : x.category }
                 : x,
@@ -577,7 +584,7 @@ export default function App() {
                 category: v.category,
                 match,
               },
-              ...d.tx,
+              ...latest.current.tx,
             ];
         change({
           tx,
@@ -639,7 +646,7 @@ export default function App() {
         )
           throw Error();
         change({
-          accounts: replace(d.accounts, {
+          accounts: replace(latest.current.accounts, {
             id: a?.id || randomUUID(),
             name: required(v.name),
             kind: v.kind,
@@ -660,8 +667,8 @@ export default function App() {
                 () =>
                   confirm(del, () =>
                     change({
-                      accounts: d.accounts.filter((b) => b !== a),
-                      tx: d.tx.filter((x) => x.account !== a.id),
+                      accounts: latest.current.accounts.filter((b) => b !== a),
+                      tx: latest.current.tx.filter((x) => x.account !== a.id),
                     }),
                   ),
               ],
@@ -705,8 +712,8 @@ export default function App() {
             ? () =>
                 confirm(del, () =>
                   change({
-                    accounts: d.accounts.filter((b) => b !== a),
-                    tx: d.tx.filter((x) => x.account !== a.id),
+                    accounts: latest.current.accounts.filter((b) => b !== a),
+                    tx: latest.current.tx.filter((x) => x.account !== a.id),
                   }),
                 )
             : a.bank
@@ -776,8 +783,8 @@ export default function App() {
       ],
       submit: (v) =>
         change({
-          tx: d.tx.map((a) =>
-            a.id === x.id ? { ...x, category: v.category } : a,
+          tx: latest.current.tx.map((a) =>
+            a.id === x.id ? { ...a, category: v.category } : a,
           ),
           rules:
             v.rule === "yes"
@@ -790,7 +797,9 @@ export default function App() {
               del,
               () =>
                 confirm(del, () =>
-                  change({ tx: d.tx.filter((a) => a.id !== x.id) }),
+                  change({
+                    tx: latest.current.tx.filter((a) => a.id !== x.id),
+                  }),
                 ),
             ],
           ]
@@ -1598,7 +1607,7 @@ export default function App() {
             }
             on={() =>
               change({
-                tx: d.tx.map((x) =>
+                tx: latest.current.tx.map((x) =>
                   pair.includes(x) ? { ...x, category: "Transfer" } : x,
                 ),
               })

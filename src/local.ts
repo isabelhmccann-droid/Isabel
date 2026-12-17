@@ -34,7 +34,12 @@ export async function load() {
   ).getFirstAsync<{ data: string }>("SELECT data FROM household WHERE id=1");
   return row ? (JSON.parse(row.data) as Data) : initial();
 }
-export async function save(data: Data) {
+let writing = Promise.resolve();
+export function save(data: Data) {
+  writing = writing.then(() => persist(data));
+  return writing;
+}
+async function persist(data: Data) {
   await (
     await ready
   ).runAsync(
@@ -50,7 +55,7 @@ export async function pick() {
     if (file.size > 10000000) throw Error();
     return await file.text();
   } finally {
-    file.delete();
+    if (file.uri.startsWith(Paths.cache.uri)) file.delete();
   }
 }
 async function cipher(password: string, salt: Uint8Array, nonce: Uint8Array) {
@@ -78,7 +83,7 @@ export async function backup(d: Data, password: string) {
     file.write(JSON.stringify([salt, iv, bytes].map(fromByteArray)));
     await shareAsync(file.uri);
   } finally {
-    file.delete();
+    if (file.uri.startsWith(Paths.cache.uri)) file.delete();
   }
 }
 export async function restore(password: string) {

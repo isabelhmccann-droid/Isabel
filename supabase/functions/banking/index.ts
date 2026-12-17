@@ -154,6 +154,16 @@ Deno.serve(async (req) => {
         throw Error();
       }
     }
+    if (input.action === "status") {
+      const { data } = await db
+        .from("bank_links")
+        .select("changed_at")
+        .eq("device", device)
+        .eq("id", input.id)
+        .single()
+        .throwOnError();
+      return ok({ changed: data!.changed_at });
+    }
     const access_token = await access();
     if (input.action === "remove") {
       await plaid("item/remove", { access_token });

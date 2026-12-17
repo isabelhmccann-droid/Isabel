@@ -5,17 +5,23 @@ const endpoint = process.env.EXPO_PUBLIC_BANK_URL;
 export const configured = !!endpoint?.startsWith("https://");
 async function request<T>(action: string, params: object): Promise<T> {
   if (!configured) throw Error();
-  const r = await fetch(endpoint!, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-device": await secret("device"),
-    },
-    body: JSON.stringify({ action, ...params }),
-    signal: AbortSignal.timeout(30000),
-  });
-  if (!r.ok) throw Error();
-  return r.json();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const r = await fetch(endpoint!, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-device": await secret("device"),
+      },
+      body: JSON.stringify({ action, ...params }),
+      signal: controller.signal,
+    });
+    if (!r.ok) throw Error();
+    return await r.json();
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 export const activate = (code: string) => request("activate", { code });
 export const disconnect = (id: string) => request("remove", { id });
@@ -76,7 +82,12 @@ type Page = {
   more: boolean;
   cursor: string;
 };
+export async function changed(link: Link) {
+  const data = await request<{ changed: string }>("status", { id: link.id });
+  return link.error || Date.parse(data.changed) > Date.parse(link.updated);
+}
 export async function sync(link: Link) {
+  const started = new Date().toISOString();
   let cursor = link.cursor,
     page: Page;
   const records: BankTx[] = [],
@@ -108,6 +119,7 @@ export async function sync(link: Link) {
         Math.round(a.balances.current! * 100) * (a.type === "credit" ? -1 : 1),
       usd: a.balances.iso_currency_code === "USD",
     }));
+  if (!accounts.length) throw Error("No supported accounts");
   const tx: Tx[] = records
     .filter((t) => accounts.some((a) => a.id === t.account_id))
     .map((t) => ({
@@ -127,9 +139,7 @@ export async function sync(link: Link) {
       accounts: [...d.accounts.filter((a) => a.bank !== link.id), ...accounts],
       tx: merge(d.tx, tx, removed, d.rules),
       links: d.links.map((l) =>
-        l.id === link.id
-          ? { ...l, updated: new Date().toISOString(), cursor, error: false }
-          : l,
+        l.id === link.id ? { ...l, updated: started, cursor, error: false } : l,
       ),
     };
   };
