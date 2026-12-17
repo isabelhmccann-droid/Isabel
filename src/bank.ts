@@ -3,6 +3,7 @@ import { secret } from "./local";
 import { Account, Data, Tx, merge } from "./model";
 const endpoint = process.env.EXPO_PUBLIC_BANK_URL;
 export const configured = !!endpoint?.startsWith("https://");
+class SyncRestart extends Error {}
 async function request<T>(action: string, params: object): Promise<T> {
   if (!configured) throw Error();
   const controller = new AbortController();
@@ -17,6 +18,7 @@ async function request<T>(action: string, params: object): Promise<T> {
       body: JSON.stringify({ action, ...params }),
       signal: controller.signal,
     });
+    if (r.status === 409 && action === "sync" && (await r.json().catch(() => ({}))).code === "SYNC_RESTART") throw new SyncRestart();
     if (!r.ok) throw Error();
     return await r.json();
   } finally {
@@ -88,16 +90,26 @@ export async function changed(link: Link) {
 }
 export async function sync(link: Link) {
   const started = new Date().toISOString();
-  let cursor = link.cursor,
-    page: Page;
-  const records: BankTx[] = [],
-    removed: string[] = [];
-  do {
-    page = await request<Page>("sync", { id: link.id, cursor });
-    records.push(...page.added, ...page.modified);
-    removed.push(...page.removed.map((t) => t.transaction_id));
-    cursor = page.cursor;
-  } while (page.more);
+  let cursor = link.cursor;
+  let page!: Page;
+  let records: BankTx[] = [], removed: string[] = [];
+  for (let attempt = 0; ; attempt++) {
+    cursor = link.cursor; records = []; removed = [];
+    const seen = new Set([cursor]); let pages = 0;
+    try {
+      do {
+        if (++pages > 100) throw Error("Bank pagination limit");
+        page = await request<Page>("sync", { id: link.id, cursor });
+        if (typeof page.cursor !== "string" || (page.more && seen.has(page.cursor))) throw Error("Invalid bank cursor");
+        records.push(...page.added, ...page.modified);
+        removed.push(...page.removed.map((t) => t.transaction_id));
+        cursor = page.cursor; seen.add(cursor);
+      } while (page.more);
+      break;
+    } catch (e) {
+      if (!(e instanceof SyncRestart) || attempt >= 2) throw e;
+    }
+  }
   const accounts: Account[] = page.accounts
     .filter(
       (a) =>
@@ -133,7 +145,7 @@ export async function sync(link: Link) {
       category: "",
     }));
   return (d: Data): Data => {
-    if (!d.links.some((l) => l.id === link.id)) return d;
+    if (!d.links.some((l) => l.id === link.id && l.cursor === link.cursor)) return d;
     return {
       ...d,
       accounts: [...d.accounts.filter((a) => a.bank !== link.id), ...accounts],
