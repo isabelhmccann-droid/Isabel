@@ -33,11 +33,12 @@ test("paged bank updates commit only after success and preserve concurrent local
         balances: { iso_currency_code: "CAD", current: 100 },
       },
     ];
-    let fail = true;
+    let fail = true, mutate = false, attempts = 0;
     global.fetch = async (url, { body, headers }) => {
       assert.equal(headers["x-device"], "device");
       const { cursor } = JSON.parse(body);
-      if (cursor === "original")
+      if (cursor === "original") {
+        attempts++;
         return Response.json({
           cursor: "second",
           more: true,
@@ -46,7 +47,9 @@ test("paged bank updates commit only after success and preserve concurrent local
           removed: [],
           accounts: [],
         });
+      }
       assert.equal(cursor, "second");
+      if (mutate) { mutate = false; return Response.json({code:"SYNC_RESTART"},{status:409}); }
       if (fail) throw Error("interrupted");
       return Response.json({
         cursor: "done",
@@ -60,7 +63,10 @@ test("paged bank updates commit only after success and preserve concurrent local
     await assert.rejects(sync(link));
     assert.equal(data.links[0].cursor, "original");
     fail = false;
+    mutate = true;
+    const before = attempts;
     const apply = await sync(link);
+    assert.equal(attempts-before,2);
     const withEdit = {
       ...data,
       tx: [
@@ -80,6 +86,8 @@ test("paged bank updates commit only after success and preserve concurrent local
     assert.equal(result.tx.find((x) => x.id === "food").amount, -1225);
     assert.equal(summary(result, t.date, {}).safe, 12500);
     assert.equal(apply({ ...data, links: [] }).accounts.length, 1);
+    const stale = {...data,links:[{...link,cursor:"newer"}]};
+    assert.equal(apply(stale),stale);
   } finally {
     Module._load = original;
     global.fetch = network;
