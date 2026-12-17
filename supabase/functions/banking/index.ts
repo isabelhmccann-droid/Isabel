@@ -9,6 +9,7 @@ const env = (k: string) => {
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
 const site = env("PLAID_ENV");
 if (!["production", "sandbox"].includes(site)) throw Error();
+if (site === "production" && Deno.env.get("BANK_LIVE_ENABLED") !== "true") throw Error("Live banking is disabled");
 const key = await crypto.subtle.importKey(
   "raw",
   decodeBase64(env("BANK_KEY")),
@@ -56,21 +57,46 @@ async function plaid(path: string, params: object) {
     },
     body: JSON.stringify(params),
   });
-  if (!res.ok) throw Error();
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    if (path === "transactions/sync" && error.error_code === "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION") throw new SyncMutation();
+    throw Error();
+  }
   return res.json();
+}
+class SyncMutation extends Error {}
+class Limited extends Error {}
+async function limit(scope: string, max: number, seconds: number) {
+  const { data, error } = await db.rpc("bank_take_limit", { p_scope: scope, p_max: max, p_seconds: seconds });
+  if (error || data !== true) throw new Limited();
 }
 const ok = (value: object) =>
   Response.json(value, { headers: { "Cache-Control": "no-store" } });
 Deno.serve(async (req) => {
   try {
     if (req.method !== "POST") return new Response(null, { status: 405 });
-    const raw = await req.text();
-    if (raw.length > 32000) throw Error();
+    // Bound streamed input before allocating the complete request body.
+    const reader = req.body?.getReader();
+    if (!reader) throw Error();
+    const chunks: Uint8Array[] = []; let size = 0;
+    while (true) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 32000) { await reader.cancel(); throw Error(); }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size); let at = 0;
+    for (const chunk of chunks) { bytes.set(chunk, at); at += chunk.byteLength; }
+    const raw = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
     const input = JSON.parse(raw);
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw Error();
     const jwt = req.headers.get("Plaid-Verification");
     if (jwt) {
+      await limit("webhooks", 120, 60);
+      if (typeof input.item_id !== "string" || input.item_id.length > 200) throw Error();
       const { kid, alg } = decodeProtectedHeader(jwt);
-      if (alg !== "ES256" || !kid) throw Error();
+      if (alg !== "ES256" || !kid || kid.length > 200) throw Error();
       const { key: jwk } = await plaid("webhook_verification_key/get", {
         key_id: kid,
       });
@@ -79,7 +105,7 @@ Deno.serve(async (req) => {
         algorithms: [alg],
         maxTokenAge: "5m",
       });
-      if (payload.request_body_sha256 !== (await hash(raw))) throw Error();
+      if (typeof payload.iat !== "number" || payload.iat > Math.floor(Date.now()/1000) + 30 || payload.request_body_sha256 !== (await hash(raw))) throw Error();
       await db
         .from("bank_links")
         .update({ changed_at: new Date().toISOString() })
@@ -91,6 +117,7 @@ Deno.serve(async (req) => {
     if (!/^[a-f0-9]{64}$/.test(credential)) throw Error();
     const device = await hash(credential);
     if (input.action === "activate") {
+      await limit("activation", 20, 300);
       if (
         env("BANK_ACTIVATION").length < 32 ||
         input.code !== env("BANK_ACTIVATION")
@@ -105,6 +132,12 @@ Deno.serve(async (req) => {
       .eq("device", device)
       .single()
       .throwOnError();
+    await limit("device:" + device, 120, 60);
+    if (!["link","exchange","status","remove","sync"].includes(input.action)) throw Error();
+    if (["status","remove","sync"].includes(input.action) && (typeof input.id !== "string" || input.id.length > 100)) throw Error();
+    if (input.action === "link" || input.action === "exchange") await limit("link:" + device, 12, 300);
+    if (input.action === "exchange" && (typeof input.token !== "string" || input.token.length > 2048)) throw Error();
+    if (input.action === "sync" && input.cursor !== undefined && (typeof input.cursor !== "string" || input.cursor.length > 10000)) throw Error();
     const access = async () => {
       const { data } = await db
         .from("bank_links")
@@ -192,7 +225,9 @@ Deno.serve(async (req) => {
       cursor: result.next_cursor,
       more: result.has_more,
     });
-  } catch {
-    return new Response("Request failed", { status: 400 });
+  } catch (e) {
+    if (e instanceof SyncMutation) return Response.json({ code: "SYNC_RESTART" }, { status: 409, headers: {"Cache-Control":"no-store"} });
+    if (e instanceof Limited) return new Response("Retry later", { status: 429, headers: {"Retry-After":"60","Cache-Control":"no-store"} });
+    return new Response("Request failed", { status: 400, headers: {"Cache-Control":"no-store"} });
   }
 });
