@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "Isabel",
+    "slug": "isabel",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.isabel.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#10131B"
+      }
+    },
+    "plugins": [],
+    "experiments": {
+      "tsconfigPaths": true
+    }
+  }
+}
