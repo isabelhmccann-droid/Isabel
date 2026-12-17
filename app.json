@@ -24,7 +24,15 @@
       "expo-local-authentication",
       "expo-calendar",
       "expo-notifications",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 25
+          }
+        }
+      ]
     ],
     "experiments": {
       "tsconfigPaths": true

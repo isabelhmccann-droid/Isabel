@@ -20,6 +20,7 @@
     "@noble/hashes": "^1.8.2",
     "base64-js": "^1.5.1",
     "expo": "~59.0.1",
+    "expo-build-properties": "~59.0.2",
     "expo-calendar": "~59.0.0",
     "expo-crypto": "~59.0.0",
     "expo-dev-client": "~59.0.0",

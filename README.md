@@ -1,6 +1,6 @@
 # Isabel
 
-An Android organizer for two people sharing one phone. Isabel keeps the household ledger, routines, shopping and plans in a local SQLCipher database. No Isabel account is required. Google Calendar and Canadian banking are separate opt-ins.
+An Android 7.1+ organizer for two people sharing one phone. Isabel keeps the household ledger, routines, shopping and plans in a local SQLCipher database. No Isabel account is required. Google Calendar and Canadian banking are separate opt-ins.
 
 ## Run the app
 
