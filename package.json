@@ -5,20 +5,57 @@
   "main": "index.js",
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
+    "android": "expo run:android",
     "typecheck": "tsc --noEmit",
     "doctor": "expo-doctor",
     "build:apk": "eas build --platform android --profile preview",
-    "build:production": "eas build --platform android --profile production"
+    "build:production": "eas build --platform android --profile production",
+    "test": "tsx --test tests/*.test.ts tests/*.test.cjs",
+    "check:bank": "deno check --node-modules-dir=none supabase/functions/banking/index.ts",
+    "test:bank": "deno test --node-modules-dir=none --allow-env tests/server.deno.ts"
   },
   "dependencies": {
+    "@expo/vector-icons": "^15.1.1",
+    "@noble/ciphers": "^1.3.0",
+    "@noble/hashes": "^1.8.2",
+    "base64-js": "^1.5.1",
     "expo": "~59.0.1",
-    "expo-status-bar": "~3.0.0",
+    "expo-calendar": "~59.0.0",
+    "expo-crypto": "~59.0.0",
+    "expo-dev-client": "~59.0.0",
+    "expo-document-picker": "~59.0.0",
+    "expo-file-system": "~59.0.0",
+    "expo-font": "~59.0.0",
+    "expo-local-authentication": "~59.0.0",
+    "expo-notifications": "~59.0.0",
+    "expo-secure-store": "~59.0.0",
+    "expo-sharing": "~59.0.0",
+    "expo-sqlite": "~59.0.0",
+    "expo-status-bar": "~59.0.0",
+    "expo-system-ui": "~59.0.0",
+    "papaparse": "^5.7.2",
     "react": "19.3.0",
-    "react-native": "0.89.0"
+    "react-native": "0.89.1",
+    "react-native-plaid-link-sdk": "^13.7.0",
+    "react-native-safe-area-context": "~5.11.1"
   },
   "devDependencies": {
+    "@types/papaparse": "^5.5.3",
     "@types/react": "~19.3.0",
+    "date-holidays": "^3.40.1",
+    "deno": "^2.9.9",
+    "prettier": "^3.10.3",
+    "react-test-renderer": "^19.3.0",
+    "tsx": "^4.23.16",
     "typescript": "~6.0.3"
+  },
+  "expo": {
+    "doctor": {
+      "reactNativeDirectoryCheck": {
+        "exclude": [
+          "react-native-plaid-link-sdk"
+        ]
+      }
+    }
   }
 }

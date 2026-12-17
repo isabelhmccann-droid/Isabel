@@ -1,0 +1,4 @@
+project_id = "isabel"
+[functions.banking]
+# Plaid webhook JWTs and device capabilities are verified in the handler.
+verify_jwt = false

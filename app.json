@@ -5,15 +5,27 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "android": {
       "package": "com.isabel.app",
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#10131B"
-      }
+      },
+      "allowBackup": false
     },
-    "plugins": [],
+    "plugins": [
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
+      "expo-secure-store",
+      "expo-local-authentication",
+      "expo-calendar",
+      "expo-notifications",
+      "expo-font"
+    ],
     "experiments": {
       "tsconfigPaths": true
     },

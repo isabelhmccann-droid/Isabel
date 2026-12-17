@@ -1,0 +1,137 @@
+// Exercise the deployed handler's request boundary with a local Supabase/Plaid double.
+import { strict as assert } from "node:assert";
+import { SignJWT, generateKeyPair, exportJWK } from "npm:jose@6";
+import { createHash } from "node:crypto";
+Deno.test(
+  "banking: activation, ownership, token sealing, updates, signature and revocation",
+  async () => {
+    const { publicKey, privateKey } = await generateKeyPair("ES256");
+    const code = "a".repeat(40),
+      a = "1".repeat(64),
+      b = "2".repeat(64);
+    for (const [k, v] of Object.entries({
+      BANK_ACTIVATION: code,
+      BANK_KEY: btoa("k".repeat(32)),
+      PLAID_CLIENT_ID: "client",
+      PLAID_SECRET: "client-secret",
+      PLAID_ENV: "sandbox",
+      SUPABASE_URL: "https://db.invalid",
+      SUPABASE_SERVICE_ROLE_KEY: "service",
+    }))
+      Deno.env.set(k, v);
+    const devices = new Set<string>();
+    let link: Record<string, string> | undefined;
+    const productionFetch = globalThis.fetch;
+    const handler = Deno.serve;
+    let serve!: (req: Request) => Promise<Response>;
+    Object.assign(Deno, { serve: (fn: typeof serve) => (serve = fn) });
+    const fake = async (request: RequestInfo | URL, opts?: RequestInit) => {
+      const r = new Request(request, opts),
+        u = new URL(r.url),
+        p = u.pathname,
+        body = await r.text(),
+        x = body ? JSON.parse(body) : {};
+      const ok = Response.json;
+      if (u.host === "sandbox.plaid.com") {
+        if (p === "/link/token/create") {
+          assert.deepEqual(x.country_codes, ["CA"]);
+          return ok({ link_token: "link" });
+        }
+        if (p === "/item/public_token/exchange")
+          return ok({ access_token: "bank-access-token", item_id: "item" });
+        if (p === "/webhook_verification_key/get")
+          return ok({ key: await exportJWK(publicKey) });
+        assert.equal(x.access_token, "bank-access-token");
+        if (p === "/transactions/sync")
+          return ok({
+            added: [],
+            modified: [],
+            removed: [],
+            next_cursor: "cursor",
+            has_more: false,
+          });
+        if (p === "/accounts/get") return ok({ accounts: [] });
+        if (p === "/item/remove") return ok({});
+      }
+      assert.equal(u.host, "db.invalid");
+      const owner = u.searchParams.get("device")?.slice(3);
+      if (p.endsWith("/bank_devices")) {
+        if (r.method === "POST") {
+          devices.add(x.device);
+          return new Response(null, { status: 201 });
+        }
+        return devices.has(owner!)
+          ? ok({ device: owner })
+          : new Response("Denied", { status: 403 });
+      }
+      if (p.endsWith("/bank_links")) {
+        if (r.method === "POST") {
+          link = x;
+          return ok({ id: "id" });
+        }
+        if (r.method === "PATCH") {
+          Object.assign(link!, x);
+          return new Response(null, { status: 204 });
+        }
+        if (owner !== link?.device)
+          return new Response("Denied", { status: 403 });
+        if (r.method === "DELETE") {
+          link = undefined;
+          return new Response(null, { status: 204 });
+        }
+        return ok(link);
+      }
+      throw Error("Unexpected URL");
+    };
+    Object.assign(globalThis, { fetch: fake });
+    try {
+      await import("../supabase/functions/banking/index.ts");
+      const call = (action: string, device = a, params = {}) =>
+        serve(
+          new Request("https://app.invalid", {
+            method: "POST",
+            headers: { "x-device": device },
+            body: JSON.stringify({
+              action,
+              id: action === "link" ? undefined : "id",
+              ...params,
+            }),
+          }),
+        );
+      assert.equal((await call("link")).status, 400);
+      for (const device of [a, b])
+        assert.equal((await call("activate", device, { code })).status, 200);
+      assert.equal((await (await call("link")).json()).token, "link");
+      assert.equal(
+        (await call("exchange", a, { token: "public" })).status,
+        200,
+      );
+      assert.ok(link?.sealed && !link.sealed.includes("bank-access-token"));
+      assert.equal((await call("sync", b)).status, 400);
+      assert.equal((await (await call("sync")).json()).cursor, "cursor");
+      const body = JSON.stringify({ item_id: "item" });
+      const token = await new SignJWT({
+        request_body_sha256: createHash("sha256").update(body).digest("hex"),
+      })
+        .setProtectedHeader({ alg: "ES256", kid: "id" })
+        .setIssuedAt()
+        .sign(privateKey);
+      const hook = (value: string) =>
+        serve(
+          new Request("https://app.invalid", {
+            method: "POST",
+            headers: { "Plaid-Verification": token },
+            body: value,
+          }),
+        );
+      assert.equal((await hook(body + " ")).status, 400);
+      assert.equal((await hook(body)).status, 200);
+      assert.ok(link?.changed_at);
+      assert.equal((await call("remove")).status, 200);
+      assert.equal(link, undefined);
+    } finally {
+      Object.assign(Deno, { serve: handler });
+      Object.assign(globalThis, { fetch: productionFetch });
+    }
+  },
+);

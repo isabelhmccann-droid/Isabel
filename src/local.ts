@@ -1,0 +1,98 @@
+import { openDatabaseAsync } from "expo-sqlite";
+import * as SecureStore from "expo-secure-store";
+import { getRandomBytes } from "expo-crypto";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
+import { pbkdf2Async } from "@noble/hashes/pbkdf2";
+import { sha256 } from "@noble/hashes/sha256";
+import { gcm } from "@noble/ciphers/aes";
+import { fromByteArray, toByteArray } from "base64-js";
+import { File, Paths } from "expo-file-system";
+import { shareAsync } from "expo-sharing";
+import { getDocumentAsync } from "expo-document-picker";
+import { Data, initial } from "./model";
+export async function secret(name: string) {
+  const value = await SecureStore.getItemAsync(name);
+  if (value) return value;
+  const fresh = bytesToHex(getRandomBytes(32));
+  await SecureStore.setItemAsync(name, fresh);
+  return fresh;
+}
+async function open() {
+  const db = await openDatabaseAsync("isabel.db");
+  await db.execAsync("PRAGMA key = \"x'" + (await secret("dbkey")) + "'\";");
+  if (!(await db.getFirstAsync("PRAGMA cipher_version")))
+    throw Error("SQLCipher unavailable");
+  await db.execAsync(
+    "CREATE TABLE IF NOT EXISTS household(id INTEGER PRIMARY KEY, data TEXT NOT NULL)",
+  );
+  return db;
+}
+const ready = open();
+export async function load() {
+  const row = await (
+    await ready
+  ).getFirstAsync<{ data: string }>("SELECT data FROM household WHERE id=1");
+  return row ? (JSON.parse(row.data) as Data) : initial();
+}
+export async function save(data: Data) {
+  await (
+    await ready
+  ).runAsync(
+    "INSERT OR REPLACE INTO household VALUES (1,?)",
+    JSON.stringify(data),
+  );
+}
+export async function pick() {
+  const r = await getDocumentAsync({ copyToCacheDirectory: true });
+  if (r.canceled) return;
+  const file = new File(r.assets[0].uri);
+  try {
+    if (file.size > 10000000) throw Error();
+    return await file.text();
+  } finally {
+    file.delete();
+  }
+}
+async function cipher(password: string, salt: Uint8Array, nonce: Uint8Array) {
+  if (password.length < 12) throw Error();
+  return gcm(
+    await pbkdf2Async(sha256, password, salt, { c: 600000, dkLen: 32 }),
+    nonce,
+  );
+}
+export async function backup(d: Data, password: string) {
+  const salt = getRandomBytes(16),
+    iv = getRandomBytes(12);
+  const plain = {
+    ...d,
+    links: [],
+    calendar: "",
+    accounts: d.accounts.map((a) => (a.bank ? { ...a, bank: "archive" } : a)),
+  };
+  const bytes = (await cipher(password, salt, iv)).encrypt(
+    utf8ToBytes(JSON.stringify(plain)),
+  );
+  const file = new File(Paths.cache, "Isabel.backup");
+  file.create({ overwrite: true });
+  try {
+    file.write(JSON.stringify([salt, iv, bytes].map(fromByteArray)));
+    await shareAsync(file.uri);
+  } finally {
+    file.delete();
+  }
+}
+export async function restore(password: string) {
+  const text = await pick();
+  if (!text) return;
+  const [salt, iv, bytes] = JSON.parse(text).map(toByteArray);
+  const data: Data = JSON.parse(
+    new TextDecoder().decode((await cipher(password, salt, iv)).decrypt(bytes)),
+  );
+  if (
+    !Array.isArray(data.accounts) ||
+    !Array.isArray(data.people) ||
+    data.links.length
+  )
+    throw Error();
+  return { ...data, notify: false, lock: false };
+}
