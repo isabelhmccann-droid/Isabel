@@ -20,6 +20,7 @@ Deno.test(
     }))
       Deno.env.set(k, v);
     const devices = new Set<string>();
+    let rejectRate = false, mutation = false;
     let link: Record<string, string> | undefined;
     const productionFetch = globalThis.fetch;
     const handler = Deno.serve;
@@ -42,6 +43,7 @@ Deno.test(
         if (p === "/webhook_verification_key/get")
           return ok({ key: await exportJWK(publicKey) });
         assert.equal(x.access_token, "bank-access-token");
+        if (p === "/transactions/sync" && mutation) return Response.json({error_code:"TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION"}, {status:400});
         if (p === "/transactions/sync")
           return ok({
             added: [],
@@ -54,6 +56,7 @@ Deno.test(
         if (p === "/item/remove") return ok({});
       }
       assert.equal(u.host, "db.invalid");
+      if (p.endsWith("/rpc/bank_take_limit")) return ok(!rejectRate);
       const owner = u.searchParams.get("device")?.slice(3);
       if (p.endsWith("/bank_devices")) {
         if (r.method === "POST") {
@@ -108,6 +111,16 @@ Deno.test(
       );
       assert.ok(link?.sealed && !link.sealed.includes("bank-access-token"));
       assert.equal((await call("sync", b)).status, 400);
+      rejectRate = true;
+      assert.equal((await call("sync")).status, 429);
+      rejectRate = false;
+      mutation = true;
+      const restart = await call("sync");
+      assert.equal(restart.status,409);
+      assert.equal((await restart.json()).code,"SYNC_RESTART");
+      mutation = false;
+      assert.equal((await call("sync",a,{cursor:{bad:true}})).status,400);
+      assert.equal((await serve(new Request("https://app.invalid",{method:"POST",body:"x".repeat(32001)}))).status,400);
       assert.equal((await (await call("sync")).json()).cursor, "cursor");
       const body = JSON.stringify({ item_id: "item" });
       const token = await new SignJWT({
