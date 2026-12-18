@@ -290,18 +290,18 @@ export default function App() {
           <StatusBar style="light"/>
           <ScrollView contentContainerStyle={{flexGrow:1,justifyContent:"center",padding:30,gap:20}}>
             <View style={{alignItems:"center",gap:12}}>
-              <View style={{width:104,height:104,borderRadius:26,backgroundColor:"#38203F",borderWidth:1,borderColor:"#DDB66B",alignItems:"center",justifyContent:"center"}}><Ionicons name="trending-up" size={48} color="#DDB66B"/><Text style={{color:"#DDB66B",fontWeight:"900",fontSize:24}}>BW</Text></View>
-              <Text style={{color:"#DDB66B",fontSize:34,fontWeight:"800",letterSpacing:2,textAlign:"center"}}>BreadWinner</Text>
-              <Text style={{color:"#DDB66B",fontSize:11,letterSpacing:2,textAlign:"center"}}>PRIVATE HOUSEHOLD FINANCE</Text>
+              <View style={{width:104,height:104,borderRadius:26,backgroundColor:"#38203F",borderWidth:1,borderColor:"#D49A80",alignItems:"center",justifyContent:"center"}}><Ionicons name="moon" size={48} color="#D49A80"/><Text style={{color:"#D49A80",fontWeight:"900",fontSize:24}}>BW</Text></View>
+              <Text style={{color:"#D49A80",fontSize:34,fontWeight:"800",letterSpacing:2,textAlign:"center"}}>BreadWinner</Text>
+              <Text style={{color:"#D49A80",fontSize:11,letterSpacing:2,textAlign:"center"}}>PRIVATE HOUSEHOLD FINANCE</Text>
               <Text style={{color:"#ffffff",fontSize:25,fontWeight:"700",textAlign:"center"}}>Earn. Plan. Prosper.</Text>
               <Text style={{color:"#C3A7C9",textAlign:"center",lineHeight:22}}>One household. One financial home.</Text>
             </View>
             {fatal ? <Text style={{color:"#ffffff",textAlign:"center"}}>Encrypted storage unavailable. Reopen the app.</Text> : ready ?
-              <Pressable accessibilityRole="button" onPress={()=>unlock().catch(fail)} style={{backgroundColor:"#DDB66B",borderRadius:16,padding:18,alignItems:"center"}}>
+              <Pressable accessibilityRole="button" onPress={()=>unlock().catch(fail)} style={{backgroundColor:"#D49A80",borderRadius:16,padding:18,alignItems:"center"}}>
                 <Text style={{color:"#241329",fontWeight:"800",fontSize:16}}>Unlock household</Text>
-              </Pressable> : <ActivityIndicator color="#DDB66B"/>}
+              </Pressable> : <ActivityIndicator color="#D49A80"/>}
             <Text style={{color:"#C3A7C9",textAlign:"center",fontSize:12}}>Private household organizer, not a financial institution.</Text>
-            <Text style={{color:"#DDB66B",textAlign:"center",fontSize:13}}>Developed by Alan &amp; Isabel McCann</Text>
+            <Text style={{color:"#D49A80",textAlign:"center",fontSize:13}}>Developed by Alan &amp; Isabel McCann</Text>
           </ScrollView>
         </SafeAreaView>
       </SafeAreaProvider>
