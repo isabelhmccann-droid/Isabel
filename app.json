@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "McCann Bank",
+    "name": "BreadWinner",
     "slug": "alan-mccann",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -9,7 +9,7 @@
       "package": "com.isabel.app",
       "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#101e2c"
+        "backgroundColor": "#241329"
       },
       "allowBackup": false
     },
@@ -41,6 +41,7 @@
       "eas": {
         "projectId": "438b20ef-2558-47ba-8e1d-54010180cf90"
       }
-    }
+    },
+    "backgroundColor": "#241329"
   }
 }

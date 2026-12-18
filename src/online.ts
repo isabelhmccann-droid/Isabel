@@ -2,8 +2,9 @@ import base from "./benefits.json";
 import { day, iso } from "./model";
 
 // This is the public client key, never a service-role or banking credential.
-const publishable = "sb_publishable_pV7FIcVKaw7MOwCLtnO8xg_ISmaJJyn";
-const service = "https://rkjkbatoxxpuitqxlkjd.supabase.co/functions/v1/canada";
+export const publishable = "sb_publishable_pV7FIcVKaw7MOwCLtnO8xg_ISmaJJyn";
+export const projectUrl = "https://rkjkbatoxxpuitqxlkjd.supabase.co";
+const service = projectUrl + "/functions/v1/canada";
 export type Reference = {
   rate?: { date: string; value: number };
   calendar: Record<string, string[]>;

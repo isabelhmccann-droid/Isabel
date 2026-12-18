@@ -36,10 +36,10 @@ export function periodRange(today:string, mode:Period, offset=0):DateRange {
   return {start,end:monthEnd(d,offset*length+length-1)};
 }
 export type PlannedFlow = {id:string; date:string; name:string; amount:number; type:"income"|"bill"; entry?:Entry; benefit?:string; overdue:boolean};
-export type SpendingGroup = {category:string; amount:number; count:number; target?:number};
+export type SpendingGroup = {category:string; amount:number; count:number; pending?:number; target?:number};
 export type Bucket = DateRange & {income:number; expense:number; expectedIncome:number; expectedBills:number; pending:number; net:number};
 export type Plan = {
-  range:DateRange; closed:boolean; actualIncome:number; actualExpense:number; actualNet:number;
+  low:{amount:number;date:string};range:DateRange; closed:boolean; actualIncome:number; actualExpense:number; actualNet:number;
   expectedIncome:number; expectedBills:number; pendingExpense:number; pendingIncome:number; projectedNet:number;
   cashNow:number; cardDebt:number; reserved:number; cashAfterBills:number; projectedCash:number; overdue:number;
   groups:SpendingGroup[]; buckets:Bucket[]; flows:PlannedFlow[];
@@ -75,6 +75,11 @@ export function makePlan(d:Data,today:string,r:DateRange,benefits:Record<string,
     const key=x.category||"Other",g=groups.get(key)||{category:key,amount:0,count:0};
     g.amount-=x.amount;g.count++;groups.set(key,g);
   }
+  for(const x of pending){
+    if(x.amount>=0)continue;
+    const key=x.category||"Other",g:SpendingGroup=groups.get(key)||{category:key,amount:0,count:0};
+    g.pending=(g.pending||0)-x.amount;groups.set(key,g);
+  }
   for(const e of d.entries){
     if(e.type!=="budget"||e.done||e.amount<=0)continue;
     const g=groups.get(e.name)||{category:e.name,amount:0,count:0};
@@ -91,5 +96,13 @@ export function makePlan(d:Data,today:string,r:DateRange,benefits:Record<string,
     buckets.push({...window,income,expense,expectedIncome,expectedBills,pending:pendingDebit,net:income-expense+(closed?0:expectedIncome-expectedBills-pendingDebit)});
     start=shift(end,1);
   }
-  return {range:r,closed,actualIncome,actualExpense,actualNet,expectedIncome,expectedBills,pendingExpense,pendingIncome,projectedNet,cashNow,cardDebt,reserved,cashAfterBills,projectedCash,overdue,groups:groupsSorted,buckets,flows:inRange,postedCount:posted.length,pendingCount:pending.length,excludedUsd:d.tx.filter(x=>includesDate(r,x.date)&&d.accounts.some(a=>a.id===x.account&&a.usd)).length,hasInputs:d.tx.length>0||d.accounts.some(a=>a.balance!==0)||d.entries.some(e=>!e.done&&(e.type==="bill"||e.type==="pay"))||Object.values(d.benefits).some(v=>v>0)};
+  // Reserve pending debits, card debt and goals now. Model debits before
+  // income on the same day, so a positive period total cannot hide a dip.
+  let running=cashAfterBills+sum(flows.filter(f=>f.type==="bill").map(f=>f.amount));
+  let low={amount:running,date:today};
+  for(const flow of [...flows].sort((a,b)=>a.date.localeCompare(b.date)||a.type.localeCompare(b.type))){
+    running+=flow.type==="bill"?-flow.amount:flow.amount;
+    if(running<low.amount)low={amount:running,date:flow.date<today?today:flow.date};
+  }
+  return {low,range:r,closed,actualIncome,actualExpense,actualNet,expectedIncome,expectedBills,pendingExpense,pendingIncome,projectedNet,cashNow,cardDebt,reserved,cashAfterBills,projectedCash,overdue,groups:groupsSorted,buckets,flows:inRange,postedCount:posted.length,pendingCount:pending.length,excludedUsd:d.tx.filter(x=>includesDate(r,x.date)&&d.accounts.some(a=>a.id===x.account&&a.usd)).length,hasInputs:d.tx.length>0||d.accounts.some(a=>a.balance!==0)||d.entries.some(e=>!e.done&&(e.type==="bill"||e.type==="pay"))||Object.values(d.benefits).some(v=>v>0)};
 }

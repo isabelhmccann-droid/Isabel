@@ -41,7 +41,18 @@ export function reconcile(
     throw Error("Invalid match");
   return {
     ...d,
-    tx: d.tx.map((x) => (x.id === id ? { ...x, match, settlement: e } : x)),
+    tx: d.tx.map((x) =>
+      x.id === id
+        ? {
+            ...x,
+            match,
+            settlement: e,
+            ...(e?.subscription
+              ? { category: "Subscriptions", priorCategory: x.category }
+              : {}),
+          }
+        : x,
+    ),
     entries: d.entries.map((a) => (a === e ? complete(a, today, d.people) : a)),
   };
 }
@@ -67,7 +78,9 @@ export function undoMatch(d: Data, id: string): Data {
       current.amount === advanced.amount &&
       current.repeat === advanced.repeat &&
       current.name === advanced.name &&
-      current.person === advanced.person
+      current.person === advanced.person &&
+      JSON.stringify(current.subscription) ===
+        JSON.stringify(advanced.subscription)
     ) {
       entries = entries.map((e) => (e === current ? original : e));
     } else if (!current || current.done || current.date !== original.date) {
@@ -77,6 +90,7 @@ export function undoMatch(d: Data, id: string): Data {
         {
           ...original,
           id: "reopened-" + id,
+          subscription: undefined,
           done: false,
           repeat: "once",
           saved: 0,

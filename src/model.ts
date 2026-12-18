@@ -71,6 +71,11 @@ export type Entry = {
   place: string;
   done?: boolean;
   saved: number;
+  subscription?: {
+    trial?: boolean;
+    notice: number;
+    state: "active" | "paused" | "cancelled";
+  };
   rotate?: boolean;
   time?: string;
   end?: string;
@@ -144,10 +149,13 @@ export function next(
         ? end
         : shift(end, 15);
   }
-  if (repeat === "monthly") {
+  if (["monthly", "quarterly", "yearly"].includes(repeat)) {
     const d = day(date);
     d.setDate(1);
-    d.setMonth(d.getMonth() + 1);
+    d.setMonth(
+      d.getMonth() +
+        (repeat === "yearly" ? 12 : repeat === "quarterly" ? 3 : 1),
+    );
     d.setDate(
       Math.min(
         anchor,
@@ -181,7 +189,15 @@ export function complete(e: Entry, today: string, people: Person[]) {
       ? people[(people.findIndex((p) => p.id === e.person) + 1) % people.length]
           .id
       : e.person;
-  return { ...e, date, person, saved: anchor };
+  return {
+    ...e,
+    date,
+    person,
+    saved: anchor,
+    ...(e.subscription
+      ? { subscription: { ...e.subscription, trial: false } }
+      : {}),
+  };
 }
 export const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
 export const debt = (kind: string) =>
@@ -446,6 +462,7 @@ export function subscriptions(d: Data, today: string) {
   for (const t of d.tx) {
     if (
       t.date < cutoff ||
+      t.date > today ||
       t.pending ||
       t.amount >= 0 ||
       t.category === "Transfer" ||

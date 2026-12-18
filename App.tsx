@@ -1,3 +1,6 @@
+import {Subscriptions} from "./src/components/Subscriptions";
+import {budgetPace} from "./src/renewals";
+import type {Family} from "./src/family";
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import {
   View,
@@ -105,7 +108,7 @@ const icons: Icon[] = [
 const palette = ["#107B69", "#A1632A", "#5064BC", "#A34E6D"];
 const statusDate = (d: Date) =>
   d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-export default function App() {
+export default function App({family}: {family:Family}) {
   const [d, set] = useState<Data>(initial),
     latest = useRef(d),
     [ready, start] = useState(false),
@@ -165,10 +168,10 @@ export default function App() {
     const next = { ...latest.current, ...patch };
     latest.current = next;
     set(next);
-    save(next).catch(() => stop(true));
+    save(next,family.owner).catch(() => stop(true));
   };
   useEffect(() => {
-    load()
+    load(family.owner)
       .then((x) => {
         latest.current = x;
         set(x);
@@ -277,7 +280,7 @@ export default function App() {
     if (
       (
         await authenticateAsync({
-          promptMessage: t("Unlock McCann Bank", "Déverrouiller McCann Bank"),
+          promptMessage: t("Unlock BreadWinner", "Déverrouiller BreadWinner"),
         })
       ).success
     )
@@ -286,22 +289,22 @@ export default function App() {
   if (fatal || !ready || locked)
     return (
       <SafeAreaProvider>
-        <SafeAreaView style={{flex:1,backgroundColor:"#101e2c"}}>
+        <SafeAreaView style={{flex:1,backgroundColor:"#241329"}}>
           <StatusBar style="light"/>
           <ScrollView contentContainerStyle={{flexGrow:1,justifyContent:"center",padding:30,gap:20}}>
             <View style={{alignItems:"center",gap:12}}>
-              <Ionicons name="shield-checkmark-outline" size={82} color="#d9bd87"/>
-              <Text style={{color:"#d9bd87",fontSize:34,fontWeight:"800",letterSpacing:2,textAlign:"center"}}>McCANN BANK</Text>
-              <Text style={{color:"#d9bd87",fontSize:11,letterSpacing:2,textAlign:"center"}}>PRIVATE HOUSEHOLD FINANCE</Text>
-              <Text style={{color:"#ffffff",fontSize:25,fontWeight:"700",textAlign:"center"}}>Your family. Your future.</Text>
-              <Text style={{color:"#aebdcb",textAlign:"center",lineHeight:22}}>One household. One financial home.</Text>
+              <View style={{width:104,height:104,borderRadius:26,backgroundColor:"#38203F",borderWidth:1,borderColor:"#D49A80",alignItems:"center",justifyContent:"center"}}><Ionicons name="moon" size={48} color="#D49A80"/><Text style={{color:"#D49A80",fontWeight:"900",fontSize:24}}>BW</Text></View>
+              <Text style={{color:"#D49A80",fontSize:34,fontWeight:"800",letterSpacing:2,textAlign:"center"}}>BreadWinner</Text>
+              <Text style={{color:"#D49A80",fontSize:11,letterSpacing:2,textAlign:"center"}}>PRIVATE HOUSEHOLD FINANCE</Text>
+              <Text style={{color:"#ffffff",fontSize:25,fontWeight:"700",textAlign:"center"}}>Earn. Plan. Prosper.</Text>
+              <Text style={{color:"#C3A7C9",textAlign:"center",lineHeight:22}}>One household. One financial home.</Text>
             </View>
             {fatal ? <Text style={{color:"#ffffff",textAlign:"center"}}>Encrypted storage unavailable. Reopen the app.</Text> : ready ?
-              <Pressable accessibilityRole="button" onPress={()=>unlock().catch(fail)} style={{backgroundColor:"#d9bd87",borderRadius:16,padding:18,alignItems:"center"}}>
-                <Text style={{color:"#101e2c",fontWeight:"800",fontSize:16}}>Unlock household</Text>
-              </Pressable> : <ActivityIndicator color="#d9bd87"/>}
-            <Text style={{color:"#aebdcb",textAlign:"center",fontSize:12}}>Private household organizer, not a financial institution.</Text>
-            <Text style={{color:"#d9bd87",textAlign:"center",fontSize:13}}>Developed by Alan &amp; Isabel McCann</Text>
+              <Pressable accessibilityRole="button" onPress={()=>unlock().catch(fail)} style={{backgroundColor:"#D49A80",borderRadius:16,padding:18,alignItems:"center"}}>
+                <Text style={{color:"#241329",fontWeight:"800",fontSize:16}}>Unlock household</Text>
+              </Pressable> : <ActivityIndicator color="#D49A80"/>}
+            <Text style={{color:"#C3A7C9",textAlign:"center",fontSize:12}}>Private household organizer, not a financial institution.</Text>
+            <Text style={{color:"#D49A80",textAlign:"center",fontSize:13}}>Developed by Alan &amp; Isabel McCann</Text>
           </ScrollView>
         </SafeAreaView>
       </SafeAreaProvider>
@@ -329,6 +332,11 @@ export default function App() {
     Utilities: t("Utilities", "Services"),
     Transport: "Transport",
     Dining: t("Dining", "Resto"),
+    Subscriptions: t("Subscriptions", "Abonnements"),
+    Childcare: t("Childcare","Garde d’enfants"),
+    Health: t("Health","Santé"),
+    Leisure: t("Leisure","Loisirs"),
+    Insurance: t("Insurance","Assurances"),
     Other: t("Other", "Autre"),
     Interac: "Interac",
     Transfer: t("Transfer / card payment", "Virement / carte"),
@@ -435,14 +443,41 @@ export default function App() {
           ]
         : [],
     });
+  function subscription(e?:Entry,suggestion?:Tx){
+    const state=e?.subscription?.state;
+    const renew=e?.date|| (suggestion?next(suggestion.date,"monthly"):today);
+    ask({
+      title:t("Subscription","Abonnement"),
+      info:t("Enter the next charge, including tax. For a trial, enter the first paid date and price. Changes here only affect your planner.","Indiquez le prochain paiement avec taxes. Pour un essai, indiquez la première date payante et le prix. Seul votre plan est modifié."),
+      fields:[
+       ["name",name,e?.name||suggestion?.name],
+       ["amount",amount+" CAD",e?String(e.amount/100):suggestion?String(-suggestion.amount/100):""],
+       ["date",t("Next charge · YYYY-MM-DD","Prochain débit · AAAA-MM-JJ"),e?.done&&renew<today?today:renew],
+       ["repeat",t("Billing cycle","Fréquence"),e?.repeat||"monthly",{weekly:t("Weekly","Hebdomadaire"),biweekly:t("Every 2 weeks","Aux 2 semaines"),monthly:t("Monthly","Mensuel"),quarterly:t("Quarterly","Trimestriel"),yearly:t("Yearly","Annuel")}],
+       ["trial",t("Free trial","Essai gratuit"),e?.subscription?.trial?"yes":"no",yes],
+       ["notice",t("Reminder before renewal","Rappel avant renouvellement"),String(e?.subscription?.notice??3),{"0":t("Off","Non"),"1":t("1 day","1 jour"),"3":t("3 days","3 jours"),"7":t("7 days","7 jours")}],
+       ["person",t("Assigned to","Responsable"),e?.person,people],
+      ],
+      label:e?.done?t("Resume tracking","Reprendre le suivi"):undefined,
+      submit:v=>{
+        const price=cents(v.amount);
+        if(!price||e&&!latest.current.entries.includes(e))throw Error();
+        const x:Entry={id:e?.id||randomUUID(),type:"bill",name:required(v.name),amount:price,date:valid(v.date),repeat:v.repeat,person:v.person,place:"",
+          saved:e?.date===v.date&&e.repeat===v.repeat?e.saved:0,subscription:{trial:v.trial==="yes",notice:Number(v.notice),state:"active"}};
+        change({entries:replace(latest.current.entries,x)});
+      },
+      actions:state&&e?[[del,()=>confirm(del,()=>change({entries:latest.current.entries.filter(a=>a.id!==e.id)}))]]:[]
+    });
+  }
   function entry(type: Entry["type"], e?: Entry) {
+    if(e?.subscription)return subscription(e);
     const fields: Field[] = [
       type === "budget"
-        ? ["name", category, e?.name, cats]
+        ? ["name", category, e?.name, Object.fromEntries(Object.entries(cats).filter(([key])=>key!=="Transfer"))]
         : ["name", name, e?.name],
     ];
     if (type !== "task")
-      fields.push(["amount", amount + " CAD", e ? String(e.amount / 100) : ""]);
+      fields.push(["amount", type==="budget"?t("Monthly limit · CAD","Limite mensuelle · CAD"):amount + " CAD", e ? String(e.amount / 100) : ""]);
     if (type === "goal")
       fields.push([
         "saved",
@@ -502,6 +537,9 @@ export default function App() {
           !cents(v.amount)
         )
           throw Error();
+        if(type==="budget"&&(v.name==="Transfer"||latest.current.entries.some(a=>a.type==="budget"&&!a.done&&a.id!==e?.id&&a.name===v.name))){
+          Alert.alert(t("Choose another category","Choisissez une autre catégorie"),t("Edit the existing limit from Plan. Transfers cannot have a spending limit.","Modifiez la limite existante dans Plan. Les virements sont exclus."));return;
+        }
         const x: Entry = {
           type,
           name: required(v.name),
@@ -588,7 +626,7 @@ export default function App() {
         ],
         ["date", date, today],
         ["account", account, "wallet", manual],
-        ["category", category, shopping ? "Groceries" : "Other", cats],
+        ["category", category, shopping ? "Groceries" : e?.subscription?"Subscriptions":"Other", cats],
       ];
       ask({
         title: income ? t("Income", "Revenu") : t("Expense", "Dépense"),
@@ -880,8 +918,8 @@ export default function App() {
     income = t("Income", "Revenu"),
     connect = t("Link a bank", "Lier une banque");
   const bankInfo = t(
-    "Read-only Canadian accounts via Plaid. Plaid may request credentials or redirect you to your bank. Check your bank agreement. Selected balances and transactions pass through the banking server and stay on this phone. Sandbox data is simulated.",
-    "Comptes canadiens en lecture seule via Plaid. Plaid peut demander vos identifiants ou ouvrir le site bancaire. Vérifiez votre convention. Les données transitent par le serveur et restent sur ce téléphone. Données simulées en mode test.",
+    "Read-only Canadian accounts via Plaid. Plaid may request credentials or redirect you to your bank. Check your bank agreement. Selected balances and transactions pass through the banking server and can be included in encrypted backups. Sandbox data is simulated.",
+    "Comptes canadiens en lecture seule via Plaid. Plaid peut demander vos identifiants ou ouvrir le site bancaire. Vérifiez votre convention. Les données transitent par le serveur et peuvent figurer dans les sauvegardes chiffrées. Données simulées en mode test.",
   );
   async function link(l?: bank.Link) {
     const item = await bank.connect(fr, l);
@@ -998,7 +1036,7 @@ export default function App() {
     const choose = (pdf: boolean) => ask({
       title: pdf ? t("Import PDF statement", "Importer un relevé PDF") : t("Import bank transactions", "Importer des opérations"),
       info: t(
-        "Choose a matching account and transaction direction. The original file stays on this phone; McCann Bank reads it locally and removes its temporary copy. Set your manual account’s opening balance to the balance before the first imported transaction.",
+        "Choose a matching account and transaction direction. The original file stays on this phone; BreadWinner reads it locally and removes its temporary copy. Set your manual account’s opening balance to the balance before the first imported transaction.",
         "Choisissez le compte et le sens des opérations. Le fichier reste sur ce téléphone et sa copie temporaire est supprimée. Utilisez le solde avant la première opération importée.",
       ) + (pdf ? "\n\n" + t("PDFs with selectable text only, Android 15+. Review every transaction against the statement. Complex or scanned PDFs may need CSV or manual entry.", "PDF avec texte sélectionnable, Android 15+. Vérifiez chaque opération avec le relevé.") : ""),
       fields: [
@@ -1279,6 +1317,25 @@ export default function App() {
     );
   });
   const openEntry = (e: Entry) => {
+      if(e.subscription){
+        if(e.done)return subscription(e);
+        const stopTracking=(state:"paused"|"cancelled")=>{
+          change({entries:latest.current.entries.map(a=>a===e?{...e,done:true,subscription:{...e.subscription!,state}}:a)});
+        };
+        menu(e.name,[
+          [t("Record payment","Enregistrer le paiement"),()=>transaction(false,e)],
+          [edit,()=>subscription(e)],
+          [t("Payment history","Historique des paiements"),()=>{
+            const history=latest.current.tx.filter(x=>x.settlement?.id===e.id).sort((a,b)=>b.date.localeCompare(a.date));
+            menu(e.name,history.map(x=>[x.date+" · "+money(-x.amount),()=>editTx(x)]),
+              history.length?t("Matched payments","Paiements associés"):t("No matched payments yet.","Aucun paiement associé."));
+          }],
+          [t("Skip this renewal","Passer ce renouvellement"),()=>change({entries:replace(latest.current.entries,complete(e,today,d.people))})],
+          [t("Pause tracking","Suspendre le suivi"),()=>stopTracking("paused")],
+          [t("Mark cancelled","Marquer comme résilié"),()=>stopTracking("cancelled")]
+        ],t("Tracking only. Cancel with the provider separately.","Suivi seulement. Résiliez auprès du fournisseur.")+" · "+money(e.amount)+" · "+pretty(e.date));
+        return;
+      }
       if (e.type === "item") {
         change({ entries: replace(d.entries, { ...e, done: !e.done }) });
         return;
@@ -1305,7 +1362,7 @@ export default function App() {
           () =>
             e.type === "bill" || e.type === "pay"
               ? transaction(e.type === "pay", e)
-              : finish,
+              : finish(),
         ],
         [edit, () => entry(e.type, e)],
         [t("Skip", "Passer"), finish],
@@ -1354,7 +1411,7 @@ export default function App() {
   ) => (
     <View key={name} style={{ gap: 5 }}>
       <Row name={name} value={money(n) + " / " + money(max)} on={on} />
-      <View style={{ height: 8, backgroundColor: c.tint, borderRadius: 5 }}>
+      {!hidden&&<View style={{ height: 8, backgroundColor: c.tint, borderRadius: 5 }}>
         <View
           style={{
             width: (Math.max(0, Math.min(100, (n / Math.max(1,max)) * 100)) + "%") as `${number}%`,
@@ -1363,13 +1420,14 @@ export default function App() {
             backgroundColor: n > max ? c.danger : c.accent,
           }}
         />
-      </View>
+      </View>}
     </View>
   );
   const quick = () =>
     menu(t("Quick add", "Ajout rapide"), [
       [expense, () => transaction()],
       [income, () => transaction(true)],
+      [t("Subscription","Abonnement"),()=>subscription()],
       ...[
         ...([
           "bill",
@@ -1441,10 +1499,39 @@ export default function App() {
         });
       },
       actions: [
+        [t("Save to family vault", "Sauvegarder dans le coffre familial"), () => vault(false)],
+        [t("Load family vault", "Charger le coffre familial"), () => vault(true)],
+        [t("Sign out", "Déconnexion")+" · "+family.email, family.signOut],
         [t("Encrypted backup", "Sauvegarde chiffrée"), () => archive(false)],
         [t("Restore backup", "Restaurer"), () => archive(true)],
       ],
     });
+  function vault(read:boolean) {
+    ask({
+      title:read?t("Load family vault","Charger le coffre familial"):t("Save to family vault","Sauvegarder dans le coffre familial"),
+      info:read?t("Replaces this phone’s plan. Back up local edits first and disconnect banks. Use your family vault passphrase.","Remplace le plan local. Sauvegardez et déconnectez les banques avant de charger. Entrez la phrase du coffre."):
+        t("Share an encrypted copy of this plan with your family login. This replaces the previous copy. Bank links and calendars stay local. Save the same separate 12+ character passphrase for both phones. It cannot be recovered.","Partagez une copie chiffrée qui remplace la précédente. Liens bancaires et calendrier exclus. Gardez la même phrase secrète distincte de 12 caractères ou plus. Elle est irrécupérable."),
+      fields:read?[["secret",t("Vault passphrase","Phrase secrète du coffre")]]:[["secret",t("Vault passphrase","Phrase secrète du coffre")],["secretRepeat",t("Repeat passphrase","Répétez la phrase secrète")]],
+      submit:async v=>{
+        if(!read){
+          if(v.secret!==v.secretRepeat||v.secret.length<12)throw Error();
+          const ok=await family.upload(latest.current,v.secret);
+          Alert.alert(ok?t("Family copy saved","Copie enregistrée"):t("Another device saved a newer copy","Copie plus récente disponible"),
+            ok?t("Load it on your other phone from Settings.","Chargez-la dans les réglages de l’autre appareil."):t("Back up this phone before loading the family copy. Nothing was overwritten.","Sauvegardez cet appareil avant de charger la copie. Aucun changement."));
+          return;
+        }
+        if(latest.current.links.length)throw Error();
+        const copy=await family.download(v.secret,latest.current.lock);
+        if(copy.data.lock&&!(await authenticateAsync()).success)return;
+        confirm(t("Replace this phone’s plan?","Remplacer le plan local ?"),()=>{
+          if(latest.current.links.length)return;
+          const data={...copy.data,lock:copy.data.lock||latest.current.lock};
+          latest.current=data; set(data);jump(0);
+          void save(data,family.owner).then(copy.accept).catch(fail);
+        });
+      }
+    })
+  }
   function archive(read: boolean) {
     ask({
       title: read
@@ -1743,10 +1830,10 @@ export default function App() {
     <>
       <Card>
         {title(services)}
-        <Row name={t("McCann Bank updates","Mises à jour McCann Bank")} icon={network==="offline"?"cloud-offline-outline":"cloud-outline"} value={connection}
+        <Row name={t("BreadWinner updates","Mises à jour BreadWinner")} icon={network==="offline"?"cloud-offline-outline":"cloud-outline"} value={connection}
           note={d.reference?t("Last update · ","Dernière mise à jour · ")+new Date(d.reference.checked).toLocaleString(locale):t("Using built-in dates","Dates intégrées")}/>
         {rate&&<Row name="USD → CAD" value={rate.value.toLocaleString(locale,{minimumFractionDigits:4})} note={t("Bank of Canada","Banque du Canada")+" · "+rate.date} on={()=>void Linking.openURL("https://www.bankofcanada.ca/rates/exchange/daily-exchange-rates/")}/>}
-        {note(t("Downloads public rates and benefit dates only. Your records stay on this phone.","Seuls les taux et les dates de versement sont téléchargés. Vos données restent sur ce téléphone."))}
+        {note(t("Downloads public rates and benefit dates only. The family vault is a separate opt-in.","Seuls les taux et les dates de versement sont téléchargés. Le coffre familial est facultatif."))}
         {network==="checking"?<ActivityIndicator/>:<Btn name={t("Refresh now","Actualiser")} on={()=>void updateReference()}/>}
         <Row
           name={t("Sales tax estimate", "Estimation des taxes")}
@@ -1861,7 +1948,7 @@ export default function App() {
     budget = byType("budget").find((e) => e.name === "Groceries");
   const shopping = d.entries.filter((e) => e.type === "item");
   const shoppingTotal = sum(shopping.map((e) => e.amount));
-  const family = (
+  const members = (
     <Card>
       {title(t("Whereabouts", "Où est chacun ?"))}
       {whereabouts}
@@ -1906,6 +1993,21 @@ export default function App() {
       />
     </Card>
   );
+  const suggestions = (suggest.length > 0 && (
+        <Card>
+          {title(t("Possible subscriptions", "Abonnements possibles"))}
+          {suggest.map((x) => (
+            <Row
+              key={x.id}
+              icon="repeat"
+              name={x.name}
+              value={money(-x.amount)}
+              note={next(x.date, "monthly")}
+              on={()=>subscription(undefined,x)}
+            />
+          ))}
+        </Card>
+      ));
   const review = (
     <>
       {unmatchedWarning}
@@ -1929,33 +2031,7 @@ export default function App() {
           />
         </Card>
       )}
-      {suggest.length > 0 && (
-        <Card>
-          {title(t("Possible subscriptions", "Abonnements possibles"))}
-          {suggest.map((x) => (
-            <Row
-              key={x.id}
-              icon="repeat"
-              name={x.name}
-              value={money(-x.amount)}
-              note={next(x.date, "monthly")}
-              on={() =>
-                entry("bill", {
-                  id: randomUUID(),
-                  name: x.name,
-                  date: next(x.date, "monthly"),
-                  amount: -x.amount,
-                  repeat: "monthly",
-                  saved: 0,
-                  type: "bill",
-                  place: "",
-                  person: "",
-                })
-              }
-            />
-          ))}
-        </Card>
-      )}
+      {suggestions}
     </>
   );
   const sections = [
@@ -1964,6 +2040,7 @@ export default function App() {
     t("Activity", "Opérations"),
     t("Plan", "Plan"),
     "Canada",
+    cats.Subscriptions,
   ];
   const activityRows = tab===1&&section===2 ? d.tx.filter(x=>{
     if(activityRange&&!includesDate(activityRange,x.date))return false;
@@ -1980,6 +2057,7 @@ export default function App() {
   const activityNet=sum(activityRows.filter(x=>posted(x,today)&&x.category!=="Transfer"&&activityCad.has(x.account)).map(x=>x.amount));
   const clearActivity=()=>{setActivityRange(undefined);setActivityCategory("");setActivityAccount("");setActivityQuery("");setActivityKind("all");more(25)};
   const activityOptions: [typeof activityKind,string][] = [["all",t("All","Toutes")],["in",income],["out",expense],["transfer",t("Transfers","Virements")],["pending",t("Pending","En attente")]];
+  const pace=budgetPace(financialPlan,today);
   const finance = tab === 1 && (
     <>
       <Wrap>
@@ -1990,6 +2068,12 @@ export default function App() {
       {section === 0 ? (
         <>
           {financeDashboard()}
+          <Card>
+            <Row name={cats.Subscriptions} icon="repeat-outline" on={()=>jump(1,5)}
+              note={byType("bill").find(e=>e.subscription)?.name || t("Track renewals and trials","Suivre les renouvellements et essais")}
+              value={money(sum(financialPlan.flows.filter(f=>f.entry?.subscription).map(f=>f.amount)))}/>
+            {note(t("Unpaid renewals in this period, included in bills.","Renouvellements impayés de la période, inclus dans les factures."))}
+          </Card>
           <Card>
             {title(t("Savings goals","Objectifs d’épargne"))}
             {byType("goal").slice(0,4).map(e=>showProgress(e.name,e.saved,e.amount,()=>entry("goal",e)))}
@@ -2050,6 +2134,11 @@ export default function App() {
             {limit<activityRows.length&&<Btn name={t("Show more transactions","Voir plus d’opérations")} on={()=>more(limit+25)}/>}
           </Card>
         </>
+      ) : section===5 ? (
+        <>
+          <Subscriptions d={d} today={today} open={openEntry} add={()=>subscription()} money={money} pretty={pretty} settings={settings}/>
+          {suggestions}
+        </>
       ) : section === 3 ? (
         <>
           <Card>
@@ -2065,8 +2154,15 @@ export default function App() {
           <Card>
             {title(label.budget)}
             <Row name={t("Selected financial period","Période financière sélectionnée")} note={financialRange.start+" – "+financialRange.end} on={()=>jump(1,0)}/>
-            {note(t("Monthly budgets are prorated for this period. Recorded spending only.","Budgets mensuels répartis sur cette période. Dépenses enregistrées seulement."))}
-            {financialPlan.groups.filter(g=>g.target!==undefined).map(g=>showProgress(cats[g.category]||g.category,g.amount,g.target||0,()=>entry("budget",byType("budget").find(e=>e.name===g.category))))}
+            {note(t("Monthly limits adjust to this period. Remaining amounts include pending debits and scheduled subscriptions in open periods.","Limites mensuelles au prorata. Le solde inclut les débits en attente et les abonnements prévus pour les périodes ouvertes."))}
+            {!!pace.groups.length&&<>
+              <Row name={t("Across budget limits","Solde des budgets")} value={money(pace.left)} color={pace.left<0?c.danger:c.accent}/>
+              <Row name={t("Spent outside limits","Dépenses hors budgets")} value={money(pace.uncapped)}/>
+            </>}
+            {pace.groups.map(g=><View key={g.category} style={{gap:3}}>
+              {showProgress(cats[g.category]||g.category,g.amount,g.target||0,()=>entry("budget",byType("budget").find(e=>e.name===g.category)))}
+              {!hidden&&<T size={13} color={g.left<0?c.danger:c.muted}>{g.left<0?money(-g.left)+t(" over limit"," de dépassement"):money(g.left)+t(" left"," restant")+(pace.days?" · "+money(g.perDay)+t(" / day"," / jour"):"")}</T>}
+            </View>)}
             <Btn name={add} on={() => entry("budget")} />
           </Card>
           <Card>
@@ -2092,13 +2188,13 @@ export default function App() {
         <View style={{flexDirection:"row",gap:8}}><View style={{flex:1}}><Btn primary name={t("Add a person","Ajouter un membre")} on={()=>person()}/></View><View style={{flex:1}}><Btn name={t("Add account","Ajouter compte")} on={()=>editAccount()}/></View></View>
       </Card>}
       {familyAgenda}
-      {!!d.people.length&&family}
+      {!!d.people.length&&members}
       {(events.some(ev=>onDate(ev,today))||today in holidays[d.province])&&dayList(today)}
     </>
   );
   const household = tab === 3 && (
     <>
-      {family}
+      {members}
       {familyAgenda}
       {d.people.length>0&&<Card>
         {title(t("Responsibilities","Responsabilités"))}

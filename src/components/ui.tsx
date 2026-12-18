@@ -11,25 +11,10 @@ import {
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 export const light = {
-  bg: "#F2F5F0",
-  card: "#FFFFFF",
-  ink: "#172D31",
-  muted: "#596B6A",
-  line: "#DEE7E2",
-  accent: "#116B53",
-  tint: "#E4F1E9",
-  danger: "#AD372C",
+  bg: "#241329", card: "#38203F", ink: "#F8F1E7", muted: "#C3A7C9",
+  line: "#65466D", accent: "#D49A80", tint: "#493052", danger: "#FF9C88",
 };
-export const dark = {
-  bg: "#0B1B22",
-  card: "#142E34",
-  ink: "#FFF9EA",
-  muted: "#AAC4CF",
-  line: "#2C4749",
-  accent: "#8CE0BE",
-  tint: "#214C40",
-  danger: "#FF9C88",
-};
+export const dark = { ...light };
 export const Theme = createContext(light);
 export type Icon = keyof typeof Ionicons.glyphMap;
 export function T({
@@ -278,8 +263,8 @@ export function Sheet({
                 ) : (
                   <TextInput
                     accessibilityLabel={title}
-                    secureTextEntry={key === "secret"}
-                    autoCapitalize={key === "secret" ? "none" : "sentences"}
+                    secureTextEntry={key.startsWith("secret")}
+                    autoCapitalize={key.startsWith("secret") ? "none" : "sentences"}
                     keyboardType={
                       [
                         "amount",

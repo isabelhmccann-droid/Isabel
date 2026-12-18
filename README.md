@@ -1,6 +1,18 @@
 # Isabel
 
-An Android 7.1+ organizer for two people sharing one phone. Isabel keeps the household ledger, routines, shopping and plans in a local SQLCipher database. No Isabel account is required. Google Calendar and Canadian banking are separate opt-ins.
+BreadWinner is an Android household organizer. One verified email and password opens a shared family account. Each account has a separate local ledger in SQLCipher. Google Calendar, Canadian banking and encrypted family copies are optional.
+
+### Family sign-in and moving between phones
+
+Choose **Create family account** and use a password of at least 12 characters. In the verification email, long-press the button to copy its link, then paste it into **Confirm email**. You can also enter an emailed code. If you already opened the confirmation link, try signing in. For a password reset, copy the unused reset link into the app. Resetting the login cannot recover a vault passphrase.
+
+On upgrade, verify the device credential to move the old local planner into the intended family. A fresh sign-in on another phone starts with a separate local plan. To share, use **Settings → Save to family vault** and then **Load family vault** on the second phone with the same family login and separate vault passphrase. This manually replaces a complete plan, including financial history. Export a local encrypted backup before replacing edits. Load the newest version before making changes on the second device. A stale upload is refused. Bank links, device credentials and calendar connections are excluded. Linked accounts become archived. The encrypted payload limit is 16 MB.
+
+### Renewals and budgets
+
+**Money → Subscriptions** tracks recurring charges and trials in CAD. Enter the first paid date, then match or record each charge to advance it. Overdue charges stay reserved until resolved. Pause, cancel and skip affect the planner only. Reminders require notification permission and the agenda reminder setting. Reopen monthly to refresh the schedule. Annual estimates use 52 weekly or 26 biweekly payments. The next 30 days uses actual scheduled dates, including today.
+
+**Money → Plan** sets monthly category limits. The overview period controls proration. The remaining amount includes pending debits and scheduled subscriptions for open periods. Daily category limits are separate from cash availability. Check the lowest projected cash cushion for a potential shortfall before payday.
 
 ## Run the app
 

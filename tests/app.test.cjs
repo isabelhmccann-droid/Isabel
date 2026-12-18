@@ -55,7 +55,7 @@ test("dashboard, local profile, income, all five tabs and language switch", asyn
   try {
     const App = require("../App.tsx").default;
     await act(async () => {
-      app = create(React.createElement(App));
+      app = create(React.createElement(App,{family:{owner:"family",email:"test@example.com",signOut:async()=>{}}}));
     });
     const tap = async (label) => {
       const target = app.root
@@ -156,6 +156,33 @@ test("dashboard, local profile, income, all five tabs and language switch", asyn
       "Today",
     ])
       await tap(tab);
+    await tap("Money");
+    await tap("Subscriptions");
+    await tap("Add subscription");
+    await input("Name","Family streaming");
+    await input("Amount CAD","14.99");
+    await tap("Quarterly");
+    await tap("Save");
+    assert.equal(data.entries[0].repeat,"quarterly");
+    assert.equal(data.entries[0].subscription.state,"active");
+    await tap("Family streaming");
+    assert.ok(labels().includes("$59.96"));
+    await tap("Family streaming");
+    const tapRenewal=async()=>{
+      const row=app.root.findAllByType("press").find(p=>p.findAllByType("text").some(x=>x.children.join("")==="Family streaming"));
+      await act(async()=>row.props.onPress());
+    }
+    await tapRenewal();
+    await tap("Pause tracking");
+    assert.equal(data.entries[0].done,true);
+    await tapRenewal();
+    await tap("Resume tracking");
+    assert.equal(data.entries[0].subscription.state,"active");
+    await tapRenewal();
+    await tap("Record payment");
+    await tap("Save");
+    assert.equal(data.tx[0].category,"Subscriptions");
+    assert.equal(data.tx[0].amount,-1499);
     await tap("Settings");
     await tap("Français");
     await tap("Save");
