@@ -29,5 +29,5 @@ module.exports=({config})=>{
   const dir=path.join(__dirname,"assets");fs.mkdirSync(dir,{recursive:true});
   makeIcon(path.join(dir,"breadwinner-icon.png"),false);
   makeIcon(path.join(dir,"breadwinner-foreground.png"),true);
-  return {...config,icon:"./assets/breadwinner-icon.png",splash:{image:"./assets/breadwinner-foreground.png",resizeMode:"contain",backgroundColor:"#241329"},android:{...config.android,adaptiveIcon:{...config.android.adaptiveIcon,foregroundImage:"./assets/breadwinner-foreground.png",backgroundColor:"#241329"}}};
+  return {...config,icon:"./assets/breadwinner-icon.png",android:{...config.android,adaptiveIcon:{...config.android.adaptiveIcon,foregroundImage:"./assets/breadwinner-foreground.png",backgroundColor:"#241329"}}};
 };

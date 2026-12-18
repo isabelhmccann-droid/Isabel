@@ -41,6 +41,8 @@ jobs:
 
   android-preview:
     name: Build online Android test APK
+    # PR #14 requests validation only; preserve preview builds for other events.
+    if: github.event_name != 'pull_request' || github.event.pull_request.number != 14
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
