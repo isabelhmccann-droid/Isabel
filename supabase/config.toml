@@ -1,0 +1,8 @@
+project_id = "isabel"
+[functions.banking]
+# Plaid webhook JWTs and device capabilities are verified in the handler.
+verify_jwt = false
+
+[functions.canada]
+# Public, read-only data. The function checks the project publishable key.
+verify_jwt = false

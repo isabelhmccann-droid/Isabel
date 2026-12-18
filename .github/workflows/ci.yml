@@ -2,9 +2,12 @@ name: Project checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feature/**']
   pull_request:
     branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   validate:
@@ -17,16 +20,56 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Type-check
         run: npm run typecheck
+
+      - name: Test household logic and banking boundary
+        run: |
+          npm test
+          npm run test:bank
 
       - name: Check Expo configuration
         run: npx expo-doctor
 
       - name: Export Android bundle
         run: npx expo export --platform android
+
+  android-preview:
+    name: Build online Android test APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Generate native project and use an ephemeral signing key
+        run: |
+          # Keep the previous preview and its encrypted records intact.
+          node -e "const a=require('./app.json');a.expo.android.package='com.isabel.app.online.p0';a.expo.name='Isabel P0';require('fs').writeFileSync('app.json',JSON.stringify(a))"
+          npx expo prebuild --platform android --no-install
+          cd android/app
+          rm -f debug.keystore
+          keytool -genkeypair -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 3072 -validity 365 -dname "CN=Isabel Preview"
+      - name: Build standalone APK for ARM64 phones
+        working-directory: android
+        env:
+          NODE_ENV: production
+        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --max-workers=2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Isabel-online-preview
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
