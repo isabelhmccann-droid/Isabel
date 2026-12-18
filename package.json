@@ -43,7 +43,7 @@
   "devDependencies": {
     "@types/papaparse": "^5.5.3",
     "@types/react": "~19.3.0",
-    "date-holidays": "^3.40.1",
+    "date-holidays": "^4.0.1",
     "deno": "^2.9.9",
     "prettier": "^3.10.3",
     "react-test-renderer": "^19.3.0",
