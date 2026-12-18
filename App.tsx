@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from "react";
+import React, { useEffect, useState, useRef, useMemo } from "react";
 import {
   View,
   ScrollView,
@@ -8,6 +8,7 @@ import {
   useColorScheme,
   ActivityIndicator,
   Linking,
+  TextInput,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -60,6 +61,9 @@ import { load, save, backup, restore, pickStatement } from "./src/local";
 import { reminders } from "./src/reminders";
 import { statement, pdfStatement, ImportOptions } from "./src/import";
 import * as bank from "./src/bank";
+import { FinanceDashboard } from "./src/components/FinanceDashboard";
+import { FamilyAgenda } from "./src/components/FamilyAgenda";
+import { Period, DateRange, periodRange, makePlan, includesDate, PlannedFlow } from "./src/planner";
 import benefits from "./src/benefits.json";
 import holidays from "./src/holidays.json";
 
@@ -100,6 +104,10 @@ export default function App() {
     [locked, lock] = useState(true),
     [fatal, stop] = useState(false);
   const [dialogId, bump] = useState(0);
+  const [financialPeriod, setFinancialPeriod] = useState<Period>("month"), [financialOffset, setFinancialOffset] = useState(0);
+  const [activityQuery, setActivityQuery] = useState(""), [activityKind, setActivityKind] = useState<"all"|"in"|"out"|"transfer"|"pending">("all");
+  const [activityRange, setActivityRange] = useState<DateRange>(), [activityCategory, setActivityCategory] = useState(""), [activityAccount, setActivityAccount] = useState("");
+  const [shoppingFilter, setShoppingFilter] = useState<"all"|"open"|"done">("all");
   const [tab, go] = useState(0),
     [section, show] = useState(0),
     [modal, open] = useState<Dialog>(),
@@ -118,6 +126,8 @@ export default function App() {
     fr = d.fr,
     t = (a: string, b: string) => (fr ? b : a),
     locale = fr ? "fr-CA" : "en-CA";
+  const financialRange = useMemo(()=>periodRange(today,financialPeriod,financialOffset),[today,financialPeriod,financialOffset]);
+  const financialPlan = useMemo(()=>makePlan(d,today,financialRange,benefits),[d,today,financialRange]);
   const money = (v: number, usd = false) =>
     hidden
       ? "••••"
@@ -1043,8 +1053,7 @@ export default function App() {
       </Pressable>
     );
   });
-  const entryRow = (e: Entry) => {
-    const action = () => {
+  const openEntry = (e: Entry) => {
       if (e.type === "item") {
         change({ entries: replace(d.entries, { ...e, done: !e.done }) });
         return;
@@ -1076,7 +1085,9 @@ export default function App() {
         [edit, () => entry(e.type, e)],
         [t("Skip", "Passer"), finish],
       ]);
-    };
+  };
+  const entryRow = (e: Entry) => {
+    const action = () => openEntry(e);
     const text =
       e.type === "item"
         ? e.place
@@ -1121,7 +1132,7 @@ export default function App() {
       <View style={{ height: 8, backgroundColor: c.tint, borderRadius: 5 }}>
         <View
           style={{
-            width: (Math.min(100, (n / max) * 100) + "%") as `${number}%`,
+            width: (Math.max(0, Math.min(100, (n / Math.max(1,max)) * 100)) + "%") as `${number}%`,
             height: 8,
             borderRadius: 5,
             backgroundColor: n > max ? c.danger : c.accent,
@@ -1230,75 +1241,22 @@ export default function App() {
       },
     });
   }
-  const heading = t("Safe to spend", "Disponible"),
-    calTitle = t("Shared calendar", "Agenda partagé");
-  const summaryCard = (
-    <View
-      style={{
-        backgroundColor: "#112F40",
-        borderRadius: 26,
-        padding: 22,
-        gap: 13,
-        overflow: "hidden",
-      }}
-    >
-      <View
-        style={{
-          position: "absolute",
-          right: -75,
-          top: -120,
-          width: 240,
-          height: 240,
-          borderRadius: 120,
-          borderWidth: 28,
-          borderColor: "#194153",
-        }}
-      />
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "space-between",
-          alignItems: "center",
-        }}
-      >
-        <T color="#ECC98D" bold size={16}>
-          {heading} · CAD
-        </T>
-        <Pressable
-          hitSlop={12}
-          accessibilityLabel={t("Toggle amounts", "Masquer les montants")}
-          onPress={() => hide(!hidden)}
-        >
-          <Ionicons
-            name={hidden ? "eye-off-outline" : "eye-outline"}
-            size={23}
-            color="white"
-          />
-        </Pressable>
-      </View>
-      <T color={m.safe < 0 ? "#FFB4A3" : "#FFF9EE"} size={37} bold>
-        {money(m.safe)}
-      </T>
-      <View style={{ height: 1, backgroundColor: "#355466" }} />
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        {[
-          [t("Per day", "Par jour"), money(m.daily)],
-          [t("Month-end est.", "Fin du mois"), money(m.forecast)],
-        ].map(([k, v]) => (
-          <View style={{ flex: 1, gap: 5 }} key={k}>
-            <T size={13} color="#BECCD4">
-              {k}
-            </T>
-            <T bold color="white" size={17}>
-              {v}
-            </T>
-          </View>
-        ))}
-      </View>
-      {m.forecast < 0 && (
-        <T color="#FFB4A3">{t("Projected shortfall", "Déficit prévu")}</T>
-      )}
-    </View>
+  const calTitle = t("Shared calendar", "Agenda partagé");
+  const showActivity = (range?:DateRange,kind:"all"|"in"|"out"="all",categoryId="") => {
+    setActivityRange(range);setActivityKind(kind);setActivityCategory(categoryId);setActivityAccount("");setActivityQuery("");more(25);jump(1,2);
+  };
+  const onFlow = (flow:PlannedFlow)=>{select(flow.date);jump(2)};
+  const financeDashboard = (compact=false) => (
+    <FinanceDashboard data={d} today={today} benefits={benefits} hidden={hidden} onHide={()=>hide(!hidden)}
+      money={money} fr={fr} categories={cats} compact={compact} period={financialPeriod} offset={financialOffset}
+      onPeriod={(p)=>{setFinancialPeriod(p);setFinancialOffset(0)}} onOffset={setFinancialOffset}
+      onActivity={showActivity} onAccounts={()=>jump(1,1)} onOverview={()=>jump(1,0)} onPlan={()=>jump(1,3)} onFlow={onFlow}
+      onExpense={()=>transaction()} onIncome={()=>transaction(true)} onImport={importFile} onBill={()=>entry("bill")}/>
+  );
+  const familyAgenda = (
+    <FamilyAgenda data={d} today={today} fr={fr} money={money} onEntry={openEntry}
+      onDay={(x)=>{select(x);jump(2)}} onCalendar={()=>jump(2)}
+      onAddTask={()=>entry("task")} onAddEvent={()=>entry("event")}/>
   );
   const bankCard = (
     <Card>
@@ -1733,6 +1691,21 @@ export default function App() {
     t("Plan", "Plan"),
     "Canada",
   ];
+  const activityRows = tab===1&&section===2 ? d.tx.filter(x=>{
+    if(activityRange&&!includesDate(activityRange,x.date))return false;
+    if(activityCategory&&(x.category||"Other")!==activityCategory)return false;
+    if(activityAccount&&x.account!==activityAccount)return false;
+    if(activityKind==="transfer"&&x.category!=="Transfer")return false;
+    if(activityKind==="pending"&&!x.pending)return false;
+    if(activityKind==="in"&&(x.amount<=0||x.category==="Transfer"||x.pending))return false;
+    if(activityKind==="out"&&(x.amount>=0||x.category==="Transfer"||x.pending))return false;
+    const query=activityQuery.trim().toLowerCase();
+    return !query||[x.name,x.date,cats[x.category]||x.category,d.accounts.find(a=>a.id===x.account)?.name||""].join(" ").toLowerCase().includes(query);
+  }).sort((a,b)=>b.date.localeCompare(a.date)) : [];
+  const activityCad=new Set(d.accounts.filter(a=>!a.usd).map(a=>a.id));
+  const activityNet=sum(activityRows.filter(x=>!x.pending&&x.category!=="Transfer"&&activityCad.has(x.account)).map(x=>x.amount));
+  const clearActivity=()=>{setActivityRange(undefined);setActivityCategory("");setActivityAccount("");setActivityQuery("");setActivityKind("all");more(25)};
+  const activityOptions: [typeof activityKind,string][] = [["all",t("All","Toutes")],["in",income],["out",expense],["transfer",t("Transfers","Virements")],["pending",t("Pending","En attente")]];
   const finance = tab === 1 && (
     <>
       <Wrap>
@@ -1742,64 +1715,18 @@ export default function App() {
       </Wrap>
       {section === 0 ? (
         <>
-          {summaryCard}
+          {financeDashboard()}
           <Card>
-            {title(t("This month", "Ce mois"))}
-            {(
-              [
-                [t("Cash", "Liquidités"), m.available],
-                [t("Unpaid bills", "Factures à payer"), -m.bills],
-                [types.Card, -m.cards],
-                [t("Reserved", "Réservé"), -m.reserved],
-                [t("Net worth · CAD", "Valeur nette · CAD"), m.net],
-              ] as [string, number][]
-            ).map(([k, v]) => (
-              <Row
-                key={k}
-                name={k}
-                value={money(v)}
-                color={v < 0 ? c.danger : c.accent}
-              />
-            ))}
+            {title(t("Savings goals","Objectifs d’épargne"))}
+            {byType("goal").slice(0,4).map(e=>showProgress(e.name,e.saved,e.amount,()=>entry("goal",e)))}
+            {!byType("goal").length&&note(t("Plan an emergency fund, a family trip or a major purchase.","Prévoyez un fonds d’urgence, un voyage ou un achat important."))}
+            <Btn name={t("New savings goal","Nouvel objectif")} on={()=>entry("goal")}/>
+            {byType("goal").length>4&&<Btn name={t("All goals","Tous les objectifs")} on={()=>jump(1,3)}/>}
           </Card>
           <Card>
-            {title(t("Spending trends", "Tendances"))}
-            {Array.from({ length: 4 }, (_, i) => {
-              const x = new Date(now);
-              x.setDate(1);
-              x.setMonth(x.getMonth() - i);
-              const k = iso(x).slice(0, 7),
-                n = m.spend(k);
-              return (
-                <Pressable
-                  key={k}
-                  onPress={() =>
-                    Alert.alert(
-                      k,
-                      Object.entries(cats)
-                        .map(
-                          ([id, name]) => name + " · " + money(m.spend(k, id)),
-                        )
-                        .join("\n"),
-                    )
-                  }
-                >
-                  <Row
-                    name={x.toLocaleDateString(locale, { month: "long" })}
-                    value={money(n)}
-                  />
-                  <View
-                    style={{
-                      height: 7,
-                      backgroundColor: c.accent,
-                      borderRadius: 8,
-                      width: ((100 * n) / Math.max(1, m.spend(k.slice(0, 4))) +
-                        "%") as `${number}%`,
-                    }}
-                  />
-                </Pressable>
-              );
-            })}
+            {title(t("Net worth","Valeur nette"))}
+            <Row name={t("Current net worth · CAD","Valeur nette actuelle · CAD")} value={money(m.net)} icon="pie-chart-outline" on={()=>jump(1,1)}/>
+            <Row name={t("Manage accounts","Gérer les comptes")} note={d.accounts.length+" "+t("accounts","comptes")} on={()=>jump(1,1)}/>
           </Card>
         </>
       ) : section === 1 ? (
@@ -1817,36 +1744,36 @@ export default function App() {
         </>
       ) : section === 2 ? (
         <>
+          <Card>
+            <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:10}}>
+              {title(t("Transaction activity","Opérations"))}
+              <Pressable accessibilityRole="button" onPress={clearActivity}><T color={c.accent} bold size={13}>{t("Clear","Effacer")}</T></Pressable>
+            </View>
+            <View style={{flexDirection:"row",alignItems:"center",gap:8,borderRadius:14,paddingHorizontal:12,borderWidth:1,borderColor:c.line,backgroundColor:c.bg}}>
+              <Ionicons name="search-outline" color={c.muted} size={21}/>
+              <TextInput value={activityQuery} onChangeText={x=>{setActivityQuery(x);more(25)}} placeholder={t("Search merchants, dates or accounts","Chercher un marchand, date ou compte")} placeholderTextColor={c.muted} accessibilityLabel={t("Search transactions","Rechercher des opérations")} style={{flex:1,color:c.ink,fontSize:15,minHeight:47}} autoCorrect={false}/>
+              {!!activityQuery&&<Pressable accessibilityRole="button" accessibilityLabel={t("Clear search","Effacer recherche")} onPress={()=>setActivityQuery("")}><Ionicons name="close-circle" color={c.muted} size={21}/></Pressable>}
+            </View>
+            <Wrap>{activityOptions.map(([key,label])=><Btn key={key} name={label} primary={activityKind===key} on={()=>{setActivityKind(key);more(25)}}/>)}</Wrap>
+            <Wrap>
+              <Btn name={activityRange?activityRange.start+" – "+activityRange.end:t("All dates","Toutes dates")} on={()=>{setActivityRange(activityRange?undefined:financialRange);more(25)}}/>
+              <Btn name={activityAccount?d.accounts.find(x=>x.id===activityAccount)?.name||account:t("All accounts","Tous les comptes")} on={()=>menu(t("Filter by account","Filtrer par compte"),[[t("All accounts","Tous les comptes"),()=>{setActivityAccount("");more(25)}],...d.accounts.map(x=>[x.name,()=>{setActivityAccount(x.id);more(25)}] as [string,()=>void])])}/>
+              <Btn name={activityCategory?cats[activityCategory]||activityCategory:t("Categories","Catégories")} on={()=>menu(t("Filter by category","Filtrer par catégorie"),[[t("All categories","Toutes catégories"),()=>{setActivityCategory("");more(25)}],...Object.entries(cats).map(([key,value])=>[value,()=>{setActivityCategory(key);more(25)}] as [string,()=>void])])}/>
+            </Wrap>
+            <View style={{backgroundColor:c.tint,borderRadius:15,padding:12,flexDirection:"row",alignItems:"center",gap:10}}>
+              <View style={{flex:1,gap:4}}><T size={12} color={c.muted}>{t("Results","Résultats")}</T><T size={23} bold>{activityRows.length}</T></View>
+              <View style={{flex:1,gap:4}}><T size={12} color={c.muted}>{t("Posted net · CAD","Net comptabilisé · CAD")}</T><T size={19} bold color={activityNet<0?c.danger:c.accent}>{money(activityNet)}</T></View>
+            </View>
+            <Wrap><Btn name={expense} on={()=>transaction()}/><Btn name={income} on={()=>transaction(true)}/><Btn name={t("Import","Importer")} on={importFile}/></Wrap>
+          </Card>
           {review}
           <Card>
-            <Wrap>
-              <Btn name={expense} on={() => transaction()} />
-              <Btn name={income} on={() => transaction(true)} />
-            </Wrap>
-            {d.tx
-              .slice()
-              .sort((a, b) => b.date.localeCompare(a.date))
-              .slice(0, limit)
-              .map((x) => (
-                <Row
-                  key={x.id}
-                  name={x.name}
-                  note={
-                    x.date +
-                    " · " +
-                    cats[x.category] +
-                    (x.pending ? " · " + t("Pending", "En attente") : "")
-                  }
-                  value={money(
-                    x.amount,
-                    !!d.accounts.find((a) => a.id === x.account)?.usd,
-                  )}
-                  on={() => editTx(x)}
-                />
-              ))}
-            {limit < d.tx.length && (
-              <Btn name={t("More", "Plus")} on={() => more(limit + 25)} />
-            )}
+            {activityRows.length?activityRows.slice(0,limit).map(x=>(
+              <Row key={x.id} icon={x.category==="Transfer"?"swap-horizontal-outline":x.amount>0?"arrow-down-circle-outline":"arrow-up-circle-outline"} name={x.name}
+                note={x.date+" · "+(cats[x.category]||x.category||t("Other","Autre"))+" · "+(d.accounts.find(a=>a.id===x.account)?.name||account)+(x.pending?" · "+t("Pending","En attente"):"")}
+                value={money(x.amount,!!d.accounts.find(a=>a.id===x.account)?.usd)} color={x.amount<0?c.danger:c.accent} on={()=>editTx(x)}/>
+            )):note(t("No transactions match these filters.","Aucune opération ne correspond aux filtres."))}
+            {limit<activityRows.length&&<Btn name={t("Show more transactions","Voir plus d’opérations")} on={()=>more(limit+25)}/>}
           </Card>
         </>
       ) : section === 3 ? (
@@ -1863,14 +1790,9 @@ export default function App() {
           </Card>
           <Card>
             {title(label.budget)}
-            {byType("budget").map((e) =>
-              showProgress(
-                cats[e.name],
-                m.spend(m.month, e.name),
-                e.amount,
-                () => entry("budget", e),
-              ),
-            )}
+            <Row name={t("Selected financial period","Période financière sélectionnée")} note={financialRange.start+" – "+financialRange.end} on={()=>jump(1,0)}/>
+            {note(t("Monthly budgets are prorated for this period. Recorded spending only.","Budgets mensuels répartis sur cette période. Dépenses enregistrées seulement."))}
+            {financialPlan.groups.filter(g=>g.target!==undefined).map(g=>showProgress(cats[g.category]||g.category,g.amount,g.target||0,()=>entry("budget",byType("budget").find(e=>e.name===g.category))))}
             <Btn name={add} on={() => entry("budget")} />
           </Card>
           <Card>
@@ -1888,87 +1810,45 @@ export default function App() {
   );
   const home = tab === 0 && (
     <>
-      {!d.people.length && (
-        <Card>
-          {title(t("Welcome to Isabel", "Bienvenue sur Isabel"))}
-          {note(
-            t(
-              "Start with your household and a chequing balance.",
-              "Commencez par votre famille et votre solde bancaire.",
-            ),
-          )}
-          <Wrap>
-            <Btn
-              primary
-              name={t("Add a person", "Ajouter un membre")}
-              on={() => person()}
-            />
-            <Btn name={account} on={() => jump(1, 1)} />
-          </Wrap>
-        </Card>
-      )}
-      {summaryCard}
-      <Wrap>
-        <Btn name={expense} on={() => transaction()} />
-        <Btn name={label.task} on={() => entry("task")} />
-        <Btn name={label.bill} on={() => entry("bill")} />
-      </Wrap>
-      {dayList(today)}
-      {!!d.people.length && family}
-      <Card>
-        {title(t("Up next", "À venir"))}
-        {due
-          .filter((e) => e.date !== today)
-          .slice(0, 5)
-          .map(entryRow)}
-        <Btn name={calTitle} on={() => jump(2)} />
-      </Card>
+      {financeDashboard(true)}
+      {!d.people.length&&<Card>
+        {title(t("Set up your household","Configurer votre foyer"))}
+        {note(t("Add family members to assign chores, activities and bills.","Ajoutez les membres pour attribuer tâches, activités et factures."))}
+        <View style={{flexDirection:"row",gap:8}}><View style={{flex:1}}><Btn primary name={t("Add a person","Ajouter un membre")} on={()=>person()}/></View><View style={{flex:1}}><Btn name={t("Add account","Ajouter compte")} on={()=>editAccount()}/></View></View>
+      </Card>}
+      {familyAgenda}
+      {!!d.people.length&&family}
+      {(events.some(ev=>onDate(ev,today))||today in holidays[d.province])&&dayList(today)}
     </>
   );
   const household = tab === 3 && (
     <>
       {family}
-      <Card>
-        {title(t("Responsibilities", "Responsabilités"))}
-        {d.people.map((p) => (
-          <Row
-            key={p.id}
-            name={p.name}
-            note={t("Open chores", "Tâches restantes")}
-            value={String(
-              byType("task").filter((x) => x.person === p.id).length,
-            )}
-          />
-        ))}
-        {byType("task").map(entryRow)}
-        <Btn primary name={add + " · " + label.task} on={() => entry("task")} />
-      </Card>
+      {familyAgenda}
+      {d.people.length>0&&<Card>
+        {title(t("Responsibilities","Responsabilités"))}
+        {d.people.map(p=><Row key={p.id} name={p.name} icon="person-circle-outline" note={t("Assigned open chores","Tâches assignées")} value={String(byType("task").filter(x=>x.person===p.id).length)} on={()=>person(p)}/>)}
+      </Card>}
     </>
   );
+  const checkedItems=shopping.filter(x=>x.done), checkedTotal=sum(checkedItems.map(x=>x.amount));
   const groceries = tab === 4 && (
-    <Card>
-      {title(cats.Groceries)}
-      <Row
-        name={t("Estimated total", "Total estimé")}
-        value={money(shoppingTotal)}
-      />
-      {budget && (
-        <Row
-          name={remaining}
-          value={money(
-            budget.amount - m.spend(m.month, "Groceries") - shoppingTotal,
-          )}
-        />
-      )}
-      <Btn primary name={add + " · " + label.item} on={() => entry("item")} />
-      {shopping.map(entryRow)}
-      {shopping.some((x) => x.done) && (
-        <Btn
-          name={t("Check out selected items", "Payer les articles cochés")}
-          on={() => transaction(false, undefined, true)}
-        />
-      )}
-    </Card>
+    <View style={{gap:14}}>
+      <View style={{backgroundColor:"#112F40",padding:21,borderRadius:25,gap:14}}>
+        <T color="#ECC98D" size={15} bold>{t("Shopping list","Liste d’achats")}</T>
+        <T color="#FFF9EE" size={34} bold>{money(shoppingTotal)}</T>
+        <T color="#BECCD4" size={13}>{checkedItems.length} / {shopping.length} {t("items checked","articles cochés")} · {money(checkedTotal)} {t("selected","sélectionnés")}</T>
+        <View style={{height:8,backgroundColor:"#355466",borderRadius:6,overflow:"hidden"}}><View style={{height:8,borderRadius:6,width:(100*checkedItems.length/Math.max(1,shopping.length)+"%") as `${number}%`,backgroundColor:"#8CE0BE"}}/></View>
+        {!!budget&&<T color="#FFF9EE">{t("Monthly grocery budget remaining","Budget épicerie mensuel restant")} · {money(budget.amount-m.spend(m.month,"Groceries"))}</T>}
+      </View>
+      <Card>
+        <Wrap>{(["all","open","done"] as const).map(f=><Btn key={f} primary={shoppingFilter===f} name={f==="all"?t("All items","Tous les articles"):f==="open"?t("To buy","À acheter"):t("Checked","Cochés")} on={()=>setShoppingFilter(f)}/>)}</Wrap>
+        <Btn primary name={t("Add shopping item","Ajouter un article")} on={()=>entry("item")}/>
+        {shopping.filter(x=>shoppingFilter==="all"||(shoppingFilter==="done"?x.done:!x.done)).map(entryRow)}
+        {!shopping.length&&note(t("Create your household shopping list.","Créez votre liste d’achats familiale."))}
+        {checkedItems.length>0&&<Btn primary name={t("Checkout selected","Payer articles cochés")+" · "+money(checkedTotal)} on={()=>transaction(false,undefined,true)}/>}
+      </Card>
+    </View>
   );
   return (
     <SafeAreaProvider>
@@ -1991,6 +1871,7 @@ export default function App() {
               <T size={30} bold>
                 {tabs[tab]}
               </T>
+              {tab===0&&<T size={13} color={c.muted}>{pretty(today)}</T>}
             </View>
             <Pressable
               accessibilityLabel={t("Settings", "Réglages")}
@@ -2069,13 +1950,14 @@ export default function App() {
                   alignItems: "center",
                   gap: 4,
                   paddingVertical: 4,
+                  minHeight: 53,
                 }}
               >
-                <Ionicons
+                <View style={{width:46,height:31,borderRadius:13,backgroundColor:i===tab?c.tint:"transparent",alignItems:"center",justifyContent:"center"}}><Ionicons
                   name={icons[i]}
                   color={i === tab ? c.accent : c.muted}
                   size={23}
-                />
+                /></View>
                 <T
                   size={11}
                   color={i === tab ? c.accent : c.muted}

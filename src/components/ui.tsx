@@ -11,23 +11,23 @@ import {
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 export const light = {
-  bg: "#F7F6F0",
+  bg: "#F2F5F0",
   card: "#FFFFFF",
-  ink: "#132B3B",
-  muted: "#536976",
-  line: "#DFE6E4",
-  accent: "#056450",
-  tint: "#E0F1E9",
+  ink: "#172D31",
+  muted: "#596B6A",
+  line: "#DEE7E2",
+  accent: "#116B53",
+  tint: "#E4F1E9",
   danger: "#AD372C",
 };
 export const dark = {
-  bg: "#091822",
-  card: "#132D3C",
+  bg: "#0B1B22",
+  card: "#142E34",
   ink: "#FFF9EA",
   muted: "#AAC4CF",
-  line: "#284657",
+  line: "#2C4749",
   accent: "#8CE0BE",
-  tint: "#204939",
+  tint: "#214C40",
   danger: "#FF9C88",
 };
 export const Theme = createContext(light);
@@ -50,6 +50,7 @@ export function T({
     <Text
       style={{
         fontSize: size,
+        lineHeight: Math.ceil(size * 1.3),
         fontWeight: bold ? "700" : "400",
         color: color || c.ink,
         textAlign: center ? "center" : "left",
@@ -146,7 +147,7 @@ export function Btn({
       accessibilityRole="button"
       onPress={on}
       style={({ pressed }) => ({
-        minHeight: 45,
+        minHeight: 46,
         justifyContent: "center",
         paddingHorizontal: 15,
         paddingVertical: 9,

@@ -81,6 +81,22 @@ test("dashboard, local profile, income, all five tabs and language switch", asyn
     await input("Amount", "2345.67");
     await tap("Save");
     assert.equal(data.tx[0].amount, 234567);
+    await tap("Money");
+    await tap("Week");
+    assert.ok(app.root.findAllByType("press").some(p=>p.props.accessibilityState?.selected===true&&p.findAllByType("text").some(t=>t.children.join("")==="Week")));
+    await tap("Next period");
+    await tap("Current");
+    await tap("Month");
+    await tap("What if?");
+    const before=JSON.stringify(data.tx);
+    await input("Extra spending · CAD","100");
+    assert.ok(app.root.findAllByType("text").some(t=>t.children.join("")==="Scenario surplus"));
+    assert.equal(JSON.stringify(data.tx),before);
+    await tap("Activity");
+    await input("Search transactions","Paycheque");
+    assert.ok(app.root.findAllByType("text").some(t=>t.children.join("")==="Paycheque"));
+    await tap("Clear");
+
     for (const tab of [
       "Money",
       "Accounts",

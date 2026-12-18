@@ -14,6 +14,7 @@ import {
   Tx,
 } from "../src/model";
 import { statement, pdfStatement } from "../src/import";
+import { periodRange, makePlan, daysIn } from "../src/planner";
 import benefits from "../src/benefits.json";
 import holidays from "../src/holidays.json";
 const bill: Entry = {
@@ -202,4 +203,50 @@ test("statement candidate parser requires a consistent explicit PDF layout and c
   const balance=pdfStatement("2026-12-04 Store -10.50 100.00","rbc",{pdfBalanceColumn:true});
   assert.equal(balance.rows[0].amount,-1050);
   assert.throws(()=>pdfStatement("2026-12-04 Store -10.50 100.00","rbc",{}));
+});
+
+test("financial periods include week, 14-day, semi-monthly, two-month and year boundaries",()=>{
+  assert.deepEqual(periodRange("2026-12-17","week"),{start:"2026-12-14",end:"2026-12-20"});
+  assert.deepEqual(periodRange("2026-12-17","biweek"),{start:"2026-12-14",end:"2026-12-27"});
+  assert.deepEqual(periodRange("2026-12-17","half"),{start:"2026-12-16",end:"2026-12-31"});
+  assert.deepEqual(periodRange("2026-12-17","half",1),{start:"2027-01-01",end:"2027-01-15"});
+  assert.deepEqual(periodRange("2028-02-15","half",1),{start:"2028-02-16",end:"2028-02-29"});
+  assert.deepEqual(periodRange("2026-12-17","twoMonths"),{start:"2026-12-01",end:"2027-01-31"});
+  assert.deepEqual(periodRange("2026-12-17","year",1),{start:"2027-01-01",end:"2027-12-31"});
+  assert.equal(daysIn(periodRange("2026-03-08","week")),7);
+});
+test("period forecast separates posted money, pending debits, expected pay and unpaid bills",()=>{
+  const d=initial(),today="2026-12-17";
+  d.accounts[0].balance=500000;
+  d.accounts.push({id:"usd",name:"US",kind:"Cash",balance:100000,usd:true});
+  const e=(id:string,type:Entry["type"],date:string,amount:number):Entry=>({...bill,id,type,date,amount,name:id,repeat:"once"});
+  d.entries=[e("rent","bill","2026-12-01",100000),e("utilities","bill","2026-12-20",15000),e("late","bill","2026-11-30",2000),e("pay","pay","2026-12-24",200000),e("old-pay","pay","2026-12-10",50000),{...e("g","budget","2026-12-01",31000),name:"Groceries"}];
+  d.tx=[
+    {...x,id:"rent",date:"2026-12-01",amount:-100000,match:"rent2026-12-01"},
+    {...x,id:"income",date:"2026-12-04",amount:100000,category:"Other"},
+    {...x,id:"groceries",date:"2026-12-15",amount:-8000,category:"Groceries"},
+    {...x,id:"pending-debit",date:"2026-12-16",pending:true,amount:-2000},
+    {...x,id:"pending-credit",date:"2026-12-16",pending:true,amount:1000},
+    {...x,id:"transfer",date:"2026-12-16",category:"Transfer",amount:-50000},
+    {...x,id:"usd",date:"2026-12-15",account:"usd",amount:-90000},
+    {...x,id:"future",date:"2026-12-29",amount:30000},
+  ];
+  const r=periodRange(today,"month"),p=makePlan(d,today,r,{});
+  assert.equal(p.actualIncome,100000);
+  assert.equal(p.actualExpense,108000);
+  assert.equal(p.actualNet,-8000);
+  assert.equal(p.expectedIncome,200000);
+  assert.equal(p.expectedBills,15000);
+  assert.equal(p.pendingExpense,2000);
+  assert.equal(p.pendingIncome,1000);
+  assert.equal(p.projectedNet,175000);
+  assert.equal(p.overdue,2000);
+  assert.equal(p.excludedUsd,1);
+  assert.equal(p.groups.find(x=>x.category==="Groceries")?.target,31000);
+  const weekly=makePlan(d,today,periodRange(today,"week"),{});
+  assert.equal(weekly.groups.find(x=>x.category==="Groceries")?.target,7000);
+  assert.equal(p.buckets.reduce((n,b)=>n+b.net,0),p.projectedNet);
+  assert.equal(makePlan(d,today,periodRange(today,"month",-1),{}).flows.length,0);
+  const pending=d.tx.find(x=>x.id==="pending-debit")!;pending.match="utilities2026-12-20";
+  assert.equal(makePlan(d,today,r,{}).expectedBills,0);
 });
