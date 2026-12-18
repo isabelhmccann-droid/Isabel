@@ -12,7 +12,7 @@ import {
 import Ionicons from "@expo/vector-icons/Ionicons";
 export const light = {
   bg: "#241329", card: "#38203F", ink: "#F8F1E7", muted: "#C3A7C9",
-  line: "#65466D", accent: "#DDB66B", tint: "#493052", danger: "#FF9C88",
+  line: "#65466D", accent: "#D49A80", tint: "#493052", danger: "#FF9C88",
 };
 export const dark = { ...light };
 export const Theme = createContext(light);
