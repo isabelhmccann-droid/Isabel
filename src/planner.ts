@@ -124,8 +124,8 @@ export function makePlan(d:Data,today:string,r:DateRange,benefits:Record<string,
     const nextEnd=shift(start,step-1),end=nextEnd<r.end?nextEnd:r.end;
     const window={start,end},p=posted.filter(x=>includesDate(window,x.date)),q=pending.filter(x=>includesDate(window,x.date));
     const f=inRange.filter(x=>includesDate(window,x.date));
-    const income=total(p,true),expense=total(p,false),expectedIncome=sum(f.filter(x=>x.type==="income").map(x=>x.amount)),expectedBills=sum(f.filter(x=>x.type==="bill").map(x=>x.amount)),pending=total(q,false);
-    buckets.push({...window,income,expense,expectedIncome,expectedBills,pending,net:income-expense+(closed?0:expectedIncome-expectedBills-pending)});
+    const income=total(p,true),expense=total(p,false),expectedIncome=sum(f.filter(x=>x.type==="income").map(x=>x.amount)),expectedBills=sum(f.filter(x=>x.type==="bill").map(x=>x.amount)),pendingDebit=total(q,false);
+    buckets.push({...window,income,expense,expectedIncome,expectedBills,pending:pendingDebit,net:income-expense+(closed?0:expectedIncome-expectedBills-pendingDebit)});
     start=shift(end,1);
   }
   return {range:r,closed,actualIncome,actualExpense,actualNet,expectedIncome,expectedBills,pendingExpense,pendingIncome,projectedNet,cashNow,cardDebt,reserved,cashAfterBills,projectedCash,overdue,groups:groupsSorted,buckets,flows:inRange,postedCount:posted.length,pendingCount:pending.length,excludedUsd:d.tx.filter(x=>includesDate(r,x.date)&&d.accounts.some(a=>a.id===x.account&&a.usd)).length,hasInputs:d.tx.length>0||d.accounts.some(a=>a.balance!==0)||d.entries.some(e=>!e.done&&(e.type==="bill"||e.type==="pay"))||Object.values(d.benefits).some(v=>v>0)};
