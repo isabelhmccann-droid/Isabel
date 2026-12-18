@@ -32,7 +32,7 @@ Payment dates were taken from the [federal benefits calendar](https://www.canada
 
 ## Optional Canadian banking
 
-Offline builds omit the banking endpoint. See [bank setup and privacy](BANKING.md) for deploying a dedicated Supabase function and enabling Plaid Sandbox. Never put bank credentials, Plaid keys or an activation secret in the client or in Git. No payments or money movement are supported.
+The online preview connects to the Isabel Canada function independently of the optional banking endpoint. Plaid is paused in this build. See [bank setup and privacy](BANKING.md) for deploying a dedicated Supabase function and enabling Plaid Sandbox. Never put bank credentials, Plaid keys or an activation secret in the client or in Git. No payments or money movement are supported.
 
 ## Verification and distribution
 
@@ -47,6 +47,15 @@ npx expo export --platform android
 
 The test renderer stubs native services. The Deno handler test uses simulated Plaid and PostgREST requests. Plaid Link 13 explicitly supports Expo Modules and the New Architecture. Its stale React Native Directory entry is excluded from that one Doctor check. Verify Link on a physical device before enabling real connections.
 
-The Project checks workflow builds a standalone offline ARM64 test APK with a fresh temporary signing key. Download the Isabel-offline-preview artifact from a successful run. Test only with sample data on a separate device. A different signing key cannot update an existing installation. Uninstalling erases local data. For regular use, the Build Android APK workflow uses EAS with the repository EXPO_TOKEN and a consistent signing identity. Preserve the com.isabel.app package and linked EAS project. Use a production AAB for Play distribution.
+The Project checks workflow builds a standalone online ARM64 test APK with a fresh temporary signing key. Download the Isabel-online-preview artifact from a successful run. Test only with sample data on a separate device. A different signing key cannot update an existing installation. Uninstalling erases local data. For regular use, the Build Android APK workflow uses EAS with the repository EXPO_TOKEN and a consistent signing identity. Preserve the com.isabel.app package and linked EAS project. Use a production AAB for Play distribution.
 
 Before release, verify installation, offline restart, lock/unlock, notification delivery, backup and restore, Android calendar permissions and editing, large text, both themes, French layouts and bank consent/disconnect on hardware.
+
+
+## Online Canadian updates
+
+The online preview installs as Isabel Online (com.isabel.app.online), separate from the earlier com.isabel.app installation. Export an encrypted backup there and restore it in the new installation to move data. Check the restored balances before removing anything.
+
+Tap the status on Today or go to Money → Canada to refresh. While unlocked, the app periodically downloads public federal benefit dates and a dated Bank of Canada FXUSDCAD reference rate through the Isabel Canada function. The app sends a GET request with a public application key. No household data or device credential is sent with that request. The host can see normal connection metadata including the IP address. The latest validated values are saved locally for offline use. A positive manual exchange rate in Settings takes precedence. Set it to zero for automatic quotes.
+
+The public reference function uses the project publishable key and never reads database records. Deploy with supabase functions deploy canada using the supplied function configuration. The function validates the publishable key itself. The public key identifies the application and does not grant private data access.

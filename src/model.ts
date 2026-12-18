@@ -74,6 +74,7 @@ export type Entry = {
   end?: string;
 };
 export type Data = {
+  reference?: import("./online").Reference;
   people: Person[];
   accounts: Account[];
   tx: Tx[];

@@ -40,6 +40,7 @@ test("dashboard, local profile, income, all five tabs and language switch", asyn
       },
     },
     "./src/bank": {},
+    "./src/online": {download:async()=>{throw Error("No internet")}},
     "./src/reminders": { reminders: async () => {} },
   };
   Module._load = function (name, ...rest) {

@@ -77,6 +77,7 @@
         "npm:base64-js@^1.5.1",
         "npm:date-holidays@^3.40.1",
         "npm:deno@^2.9.9",
+        "npm:expo-build-properties@~59.0.2",
         "npm:expo-calendar@59.0",
         "npm:expo-crypto@59.0",
         "npm:expo-dev-client@59.0",

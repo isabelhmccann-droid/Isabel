@@ -64,7 +64,8 @@ import * as bank from "./src/bank";
 import { FinanceDashboard } from "./src/components/FinanceDashboard";
 import { FamilyAgenda } from "./src/components/FamilyAgenda";
 import { Period, DateRange, periodRange, makePlan, includesDate, PlannedFlow } from "./src/planner";
-import benefits from "./src/benefits.json";
+import defaults from "./src/benefits.json";
+import {download} from "./src/online";
 import holidays from "./src/holidays.json";
 
 const keys = (xs: readonly string[]) =>
@@ -126,6 +127,10 @@ export default function App() {
     fr = d.fr,
     t = (a: string, b: string) => (fr ? b : a),
     locale = fr ? "fr-CA" : "en-CA";
+  const benefits:Record<string,string[]>=d.reference?.calendar??defaults;
+  const [network,networkState]=useState<"checking"|"online"|"offline"|"partial">("checking")
+  const activeRequest=useRef(false)
+  const rate=d.reference?.rate
   const financialRange = useMemo(()=>periodRange(today,financialPeriod,financialOffset),[today,financialPeriod,financialOffset]);
   const financialPlan = useMemo(()=>makePlan(d,today,financialRange,benefits),[d,today,financialRange]);
   const money = (v: number, usd = false) =>
@@ -214,6 +219,21 @@ export default function App() {
       active = false;
     };
   }, [d.calendar, now, selected.slice(0, 7), ready, locked]);
+  async function updateReference(){
+    if(activeRequest.current)return
+    activeRequest.current=true
+    networkState("checking")
+    try{
+      const {reference,partial}=await download(latest.current.reference)
+      change({reference})
+      networkState(partial?"partial":"online")
+    } catch {
+      networkState("offline")
+    } finally {activeRequest.current=false}
+  }
+  useEffect(()=>{
+    if(ready&&!locked)void updateReference()
+  },[ready,locked,Math.floor(now/3600000)])
   async function refresh(checkOnly = false) {
     if (syncing.current) return;
     syncing.current = true;
@@ -244,7 +264,7 @@ export default function App() {
     }
   }
   useEffect(() => {
-    if (ready && !locked && d.links.length > 0) void refresh(true);
+    if (bank.configured && ready && !locked && d.links.length > 0) void refresh(true);
   }, [ready, locked, Math.floor(now / 900000)]);
   const unlock = async () => {
     if (
@@ -705,8 +725,8 @@ export default function App() {
               : "",
           a.usd
             ? "USD " +
-              (d.fx
-                ? " ≈ " + money(Math.round(value * d.fx)) + " · " + d.fxDate
+              ((d.fx || rate?.value)
+                ? " ≈ " + money(Math.round(value * (d.fx || rate!.value))) + " · " + (d.fx?d.fxDate:rate!.date)
                 : "")
             : "",
           months ? months + " " + t("months", "mois") : "",
@@ -1193,7 +1213,7 @@ export default function App() {
         ],
         [
           "rate",
-          t("CAD per USD (optional)", "CAD par USD (facultatif)"),
+          t("CAD per USD · 0 for Bank of Canada","CAD par USD · 0 pour la Banque du Canada"),
           String(d.fx),
         ],
       ],
@@ -1276,7 +1296,7 @@ export default function App() {
                 ? new Date(l.updated).toLocaleString(locale)
                 : t("Waiting", "En attente")
           }
-          on={() => linked(l)}
+          on={bank.configured?() => linked(l):undefined}
         />
       ))}
       {bank.configured ? (
@@ -1321,8 +1341,8 @@ export default function App() {
       ) : (
         note(
           t(
-            "Bank linking requires a configured Isabel server. Import a statement or add a manual account.",
-            "La connexion nécessite un serveur Isabel. Importez un relevé ou ajoutez un compte.",
+            "Bank linking is paused. Import a statement or add a manual account.",
+            "Connexion bancaire suspendue. Importez un relevé ou ajoutez un compte.",
           ),
         )
       )}
@@ -1497,10 +1517,16 @@ export default function App() {
     </>
   );
   const services = t("Canadian tools", "Outils canadiens");
+  const connection=network==="online"?t("Online","En ligne"):network==="checking"?t("Checking…","Vérification…"):network==="partial"?t("Partial update","Mise à jour partielle"):t("Offline","Hors ligne")
   const tools = (
     <>
       <Card>
         {title(services)}
+        <Row name={t("Isabel updates","Mises à jour Isabel")} icon={network==="offline"?"cloud-offline-outline":"cloud-outline"} value={connection}
+          note={d.reference?t("Last update · ","Dernière mise à jour · ")+new Date(d.reference.checked).toLocaleString(locale):t("Using built-in dates","Dates intégrées")}/>
+        {rate&&<Row name="USD → CAD" value={rate.value.toLocaleString(locale,{minimumFractionDigits:4})} note={t("Bank of Canada","Banque du Canada")+" · "+rate.date} on={()=>void Linking.openURL("https://www.bankofcanada.ca/rates/exchange/daily-exchange-rates/")}/>}
+        {note(t("Downloads public rates and benefit dates only. Your records stay on this phone.","Seuls les taux et les dates de versement sont téléchargés. Vos données restent sur ce téléphone."))}
+        {network==="checking"?<ActivityIndicator/>:<Btn name={t("Refresh now","Actualiser")} on={()=>void updateReference()}/>}
         <Row
           name={t("Sales tax estimate", "Estimation des taxes")}
           value={d.province + " · " + rates[d.province] + "%"}
@@ -1567,8 +1593,8 @@ export default function App() {
         {title(t("Benefit dates", "Dates de versement"))}
         {note(
           t(
-            "Optional · 2026–27 published dates. Enter your own expected amount.",
-            "Facultatif · Dates publiées 2026–2027. Inscrivez le montant prévu.",
+            "Optional · Published payment dates. Enter your own expected amount.",
+            "Facultatif · Dates publiées. Inscrivez le montant prévu.",
           ),
         )}
         {Object.entries(benefits).map(([k, ds]) => (
@@ -1871,7 +1897,7 @@ export default function App() {
               <T size={30} bold>
                 {tabs[tab]}
               </T>
-              {tab===0&&<T size={13} color={c.muted}>{pretty(today)}</T>}
+              {tab===0&&<Pressable accessibilityRole="button" hitSlop={6} onPress={()=>jump(1,4)}><T size={13} color={c.muted}>{pretty(today)+" · "+connection+" ›"}</T></Pressable>}
             </View>
             <Pressable
               accessibilityLabel={t("Settings", "Réglages")}

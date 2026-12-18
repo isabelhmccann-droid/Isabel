@@ -40,7 +40,7 @@ jobs:
         run: npx expo export --platform android
 
   android-preview:
-    name: Build offline Android test APK
+    name: Build online Android test APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -56,6 +56,8 @@ jobs:
       - run: npm ci
       - name: Generate native project and use an ephemeral signing key
         run: |
+          # Keep the previous preview and its encrypted records intact.
+          node -e "const a=require('./app.json');a.expo.android.package='com.isabel.app.online';a.expo.name='Isabel Online';require('fs').writeFileSync('app.json',JSON.stringify(a))"
           npx expo prebuild --platform android --no-install
           cd android/app
           rm -f debug.keystore
@@ -67,7 +69,7 @@ jobs:
         run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --max-workers=2
       - uses: actions/upload-artifact@v4
         with:
-          name: Isabel-offline-preview
+          name: Isabel-online-preview
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 7
