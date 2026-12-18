@@ -101,6 +101,9 @@ Deno.test(
             }),
           }),
         );
+      const ready = await serve(new Request("https://app.invalid"));
+      assert.equal(ready.status, 200);
+      assert.deepEqual(await ready.json(), { status: "ready", mode: "sandbox" });
       assert.equal((await call("link")).status, 400);
       for (const device of [a, b])
         assert.equal((await call("activate", device, { code })).status, 200);
@@ -148,3 +151,23 @@ Deno.test(
     }
   },
 );
+
+Deno.test("banking: missing key fails closed without crashing", async () => {
+  const prior = Deno.env.get("BANK_KEY");
+  const handler = Deno.serve;
+  let serve!: (req: Request) => Promise<Response>;
+  Deno.env.delete("BANK_KEY");
+  Object.assign(Deno, { serve: (fn: typeof serve) => (serve = fn) });
+  try {
+    await import("../supabase/functions/banking/index.ts?missing-config");
+    const response = await serve(new Request("https://app.invalid"));
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { status: "setup_required" });
+    assert.equal((await serve(new Request("https://app.invalid", {
+      method: "POST", body: JSON.stringify({action:"activate",code:"test"})
+    }))).status, 503);
+  } finally {
+    Object.assign(Deno, { serve: handler });
+    if (prior !== undefined) Deno.env.set("BANK_KEY", prior);
+  }
+});
