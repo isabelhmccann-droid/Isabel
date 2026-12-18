@@ -95,7 +95,7 @@ test("transfers ignored, Interac flagged, repeated statement files deduplicated"
   const rows = statement(csv, "wallet");
   d.tx = merge(merge([], rows, [], {}), rows, [], {});
   assert.equal(d.tx.length, 3);
-  assert.equal(summary(d, bill.date, {}).spend("2026"), 2100);
+  assert.equal(summary(d, "2026-03-01", {}).spend("2026"), 2100);
   assert.equal(categorize("Interac", {}), "Interac");
   assert.throws(() =>
     statement("Date,Description,Amount\n2026-02-30,Late,10", "wallet"),
@@ -248,5 +248,7 @@ test("period forecast separates posted money, pending debits, expected pay and u
   assert.equal(p.buckets.reduce((n,b)=>n+b.net,0),p.projectedNet);
   assert.equal(makePlan(d,today,periodRange(today,"month",-1),{}).flows.length,0);
   const pending=d.tx.find(x=>x.id==="pending-debit")!;pending.match="utilities2026-12-20";
+  assert.equal(makePlan(d,today,r,{}).expectedBills,15000);
+  pending.amount=-15000;
   assert.equal(makePlan(d,today,r,{}).expectedBills,0);
 });

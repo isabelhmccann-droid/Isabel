@@ -1,4 +1,4 @@
-import { Data, Entry, Tx, cash, balance, dates, day, iso, shift, sum } from "./model";
+import { Data, Entry, Tx, financialState, day, iso, shift, sum } from "./model";
 
 export type Period = "week" | "biweek" | "half" | "month" | "twoMonths" | "year";
 export type DateRange = {start:string; end:string};
@@ -57,36 +57,9 @@ function periodTarget(amount:number,r:DateRange) {
 }
 export function makePlan(d:Data,today:string,r:DateRange,benefits:Record<string,string[]>):Plan {
   const closed=r.end<today;
-  const cadIds=new Set(d.accounts.filter(a=>!a.usd).map(a=>a.id));
-  const activeAccounts=d.accounts.filter(a=>!a.usd&&a.bank!=="archive");
-  const eligible=d.tx.filter(x=>cadIds.has(x.account)&&x.category!=="Transfer"&&x.date<=today);
-  const posted=eligible.filter(x=>!x.pending&&includesDate(r,x.date));
-  const pending=eligible.filter(x=>x.pending&&includesDate(r,x.date));
-  const settled=new Set(d.tx.filter(x=>cadIds.has(x.account)&&!x.pending&&x.date<=today&&x.match).map(x=>x.match));
-  const matchedPending=new Set(d.tx.filter(x=>cadIds.has(x.account)&&x.pending&&x.date<=today&&x.match&&x.amount<0).map(x=>x.match));
-  const flows:PlannedFlow[]=[];
-  // Entries represent the next non-completed occurrence. Never forecast past-due
-  // income as guaranteed. Include unpaid bills, including overdue occurrences.
-  if(!closed) {
-    for(const e of d.entries){
-      if(e.done||!(e.type==="bill"||e.type==="pay")||e.amount<=0)continue;
-      for(const date of dates(e,r.end)){
-        if(settled.has(e.id+date))continue;
-        if(e.type==="pay"&&date<today)continue;
-        // Pending debits are separately included in the cash-flow projection.
-        if(e.type==="bill"&&matchedPending.has(e.id+date))continue;
-        flows.push({id:e.id+date,date,name:e.name,amount:e.amount,type:e.type==="pay"?"income":"bill",entry:e,overdue:date<today});
-      }
-    }
-    for(const [key,amount] of Object.entries(d.benefits)){
-      if(amount<=0)continue;
-      for(const date of benefits[key]||[]){
-        if(date<today||date>r.end||settled.has(key+date))continue;
-        flows.push({id:key+date,date,name:key,amount,type:"income",benefit:key,overdue:false});
-      }
-    }
-  }
-  flows.sort((a,b)=>a.date.localeCompare(b.date));
+  const {flows,ledger,pending:unposted,available:cashNow,cards:cardDebt,reserved,safe:cashAfterBills,forecast:projectedCash}=financialState(d,today,r.end,benefits);
+  const posted=ledger.filter(x=>includesDate(r,x.date));
+  const pending=unposted.filter(x=>includesDate(r,x.date));
   const inRange=flows.filter(x=>includesDate(r,x.date));
   const total=(items:Tx[],positive:boolean)=>sum(items.filter(x=>positive?x.amount>0:x.amount<0).map(x=>Math.abs(x.amount)));
   const actualIncome=total(posted,true),actualExpense=total(posted,false);
@@ -95,16 +68,6 @@ export function makePlan(d:Data,today:string,r:DateRange,benefits:Record<string,
   const expectedBills=sum(inRange.filter(x=>x.type==="bill").map(x=>x.amount));
   const actualNet=actualIncome-actualExpense;
   const projectedNet=actualNet+(closed?0:expectedIncome-expectedBills-pendingExpense);
-  const booked=d.tx.filter(x=>x.date<=today&&!x.pending);
-  const cashNow=sum(activeAccounts.filter(a=>cash(a.kind)).map(a=>balance(a,booked)));
-  const cardDebt=sum(activeAccounts.filter(a=>a.kind==="Card").map(a=>Math.max(0,-balance(a,booked))));
-  const reserved=sum(d.entries.filter(x=>x.type==="goal"&&!x.done).map(x=>Math.max(0,x.saved)));
-  const horizonBills=sum(flows.filter(x=>x.type==="bill").map(x=>x.amount));
-  // Cash reserve includes unmatched pending bills which were excluded from
-  // scheduled flow above. Linked balance handling varies; label as conservative.
-  const pendingHorizon=total(eligible.filter(x=>x.pending),false);
-  const cashAfterBills=cashNow-cardDebt-reserved-horizonBills-pendingHorizon;
-  const projectedCash=cashAfterBills+sum(flows.filter(x=>x.type==="income").map(x=>x.amount));
   const overdue=sum(flows.filter(x=>x.type==="bill"&&x.overdue).map(x=>x.amount));
   const groups=new Map<string,SpendingGroup>();
   for(const x of posted){

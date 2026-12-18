@@ -48,12 +48,11 @@ async function persist(data: Data) {
     JSON.stringify(data),
   );
 }
-export async function pick() {
+async function pickBackup() {
   const r = await getDocumentAsync({ copyToCacheDirectory: true });
   if (r.canceled) return;
   const file = new File(r.assets[0].uri);
   try {
-    if (file.size > 10000000) throw Error();
     return await file.text();
   } finally {
     if (file.uri.startsWith(Paths.cache.uri)) file.delete();
@@ -110,18 +109,36 @@ export async function backup(d: Data, password: string) {
     if (file.uri.startsWith(Paths.cache.uri)) file.delete();
   }
 }
-export async function restore(password: string) {
-  const text = await pick();
+export async function restore(password: string, currentLock: boolean) {
+  const text = await pickBackup();
   if (!text) return;
-  const [salt, iv, bytes] = JSON.parse(text).map(toByteArray);
+  const envelope = JSON.parse(text);
+  if (
+    !Array.isArray(envelope) ||
+    envelope.length !== 3 ||
+    envelope.some((s) => typeof s !== "string")
+  )
+    throw Error("Invalid backup");
+  const [salt, iv, bytes] = envelope.map(toByteArray);
+  if (salt.length !== 16 || iv.length !== 12 || bytes.length < 16)
+    throw Error("Invalid backup");
   const data: Data = JSON.parse(
     new TextDecoder().decode((await cipher(password, salt, iv)).decrypt(bytes)),
   );
   if (
     !Array.isArray(data.accounts) ||
     !Array.isArray(data.people) ||
+    !Array.isArray(data.entries) ||
+    !Array.isArray(data.tx) ||
+    !Array.isArray(data.links) ||
+    typeof data.lock !== "boolean" ||
+    !data.accounts.some((a) => a.id === "wallet") ||
+    data.tx.some(
+      (x) =>
+        !Number.isSafeInteger(x.amount) || typeof x.date !== "string" || !x.id,
+    ) ||
     data.links.length
   )
     throw Error();
-  return { ...data, notify: false, lock: false };
+  return { ...data, notify: false, lock: currentLock || data.lock };
 }

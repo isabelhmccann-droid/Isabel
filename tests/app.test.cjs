@@ -20,7 +20,11 @@ test("dashboard, local profile, income, all five tabs and language switch", asyn
       KeyboardAvoidingView: "keyboard",
       ActivityIndicator: "busy",
       AppState: { addEventListener: () => ({ remove() {} }) },
-      Alert: { alert: assert.fail },
+      Alert: { alert(title, message, actions) {
+        if (title==="Keep the transaction and undo this match?") return actions[1].onPress()
+        if(title==="Import complete")return
+        assert.fail(title)
+      } },
       useColorScheme: () => "light",
     },
     "react-native-safe-area-context": {
@@ -35,6 +39,7 @@ test("dashboard, local profile, income, all five tabs and language switch", asyn
     "expo-notifications": {},
     "./src/local": {
       load: async () => data,
+      pickStatement:async()=>({pdf:false,text:"Date,Description,Amount,ID\n"+data.tx.find(x=>x.name==="Rent transfer").date+",Rental payment,-1000,external-id"}),
       save: async (d) => {
         data = d;
       },
@@ -97,6 +102,47 @@ test("dashboard, local profile, income, all five tabs and language switch", asyn
     await input("Search transactions","Paycheque");
     assert.ok(app.root.findAllByType("text").some(t=>t.children.join("")==="Paycheque"));
     await tap("Clear");
+    for(const [name,amount] of [["Coffee","5"],["Rent transfer","1000"]]){
+      await tap("Expense")
+      await input("Name",name)
+      await input("Amount",amount)
+      await tap("Save")
+    }
+    await tap("Plan")
+    await tap("Bill")
+    await input("Name","Apartment")
+    await input("Amount CAD","1000")
+    await tap("Save")
+    await tap("Apartment")
+    await tap("Paid")
+    const labels=()=>app.root.findAllByType("text").map(x=>x.children.join(""))
+    assert.ok(!labels().some(x=>x.startsWith("Coffee · ")))
+    await tap(labels().find(x=>x.startsWith("Rent transfer · ")))
+    await tap("Use existing transaction")
+    assert.equal(data.tx.length,3)
+    assert.equal(data.entries[0].done,true)
+    await tap("Activity")
+    await tap("Rent transfer")
+    await tap("Undo match")
+    assert.ok(!data.entries[0].done)
+    assert.equal(data.tx.length,3)
+    await tap("Expense")
+    await input("Name","Coffee")
+    await input("Amount","5")
+    await tap("Save")
+    assert.ok(labels().includes("Possible duplicate"))
+    assert.equal(data.tx.length,3)
+    await tap("Add a separate transaction")
+    assert.equal(data.tx.length,4)
+    await tap("Import")
+    await tap("Transaction export · CSV / OFX / QFX / QBO")
+    await tap("Choose file")
+    await tap("Import transactions")
+    assert.ok(labels().includes("Possible duplicates"))
+    assert.equal(data.tx.length,4)
+    await tap("Add separately")
+    await tap("Import selected")
+    assert.equal(data.tx.length,5)
 
     for (const tab of [
       "Money",

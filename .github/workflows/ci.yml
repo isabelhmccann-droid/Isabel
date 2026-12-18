@@ -57,7 +57,7 @@ jobs:
       - name: Generate native project and use an ephemeral signing key
         run: |
           # Keep the previous preview and its encrypted records intact.
-          node -e "const a=require('./app.json');a.expo.android.package='com.isabel.app.online';a.expo.name='Isabel Online';require('fs').writeFileSync('app.json',JSON.stringify(a))"
+          node -e "const a=require('./app.json');a.expo.android.package='com.isabel.app.online.p0';a.expo.name='Isabel P0';require('fs').writeFileSync('app.json',JSON.stringify(a))"
           npx expo prebuild --platform android --no-install
           cd android/app
           rm -f debug.keystore

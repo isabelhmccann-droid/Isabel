@@ -52,11 +52,13 @@ import {
   kinds,
   debt,
   balance,
+  posted,
   sum,
   merge,
   mortgage,
   payoff,
 } from "./src/model";
+import {candidates, reconcile, undoMatch, possibleDuplicate, importReview} from "./src/reconciliation";
 import { load, save, backup, restore, pickStatement } from "./src/local";
 import { reminders } from "./src/reminders";
 import { statement, pdfStatement, ImportOptions } from "./src/import";
@@ -75,7 +77,11 @@ const num = (s: string) => {
   if (!Number.isFinite(n) || n < 0 || n > 1e10) throw Error();
   return n;
 };
-const cents = (s: string) => Math.round(num(s || "0") * 100);
+const cents = (s: string) => {
+  const value = (s || "0").trim().replace(",", ".");
+  if (!/^(?:[0-9]+(?:\.[0-9]{0,2})?|\.[0-9]{1,2})$/.test(value)) throw Error();
+  return Math.round(num(value) * 100);
+};
 const required = (s: string) => {
   if (!s?.trim()) throw Error();
   return s.trim();
@@ -537,97 +543,243 @@ export default function App() {
   }
   function transaction(income = false, e?: Entry, shopping = false) {
     const items = d.entries.filter((x) => x.type === "item" && x.done);
-    const matches = d.tx
-      .filter(
-        (x) =>
-          !x.pending &&
-          !x.match &&
-          x.category !== "Transfer" &&
-          (income ? x.amount > 0 : x.amount < 0) &&
-          !d.accounts.find((a) => a.id === x.account)?.usd,
-      )
-      .slice(0, 30);
-    const fields: Field[] = [
-      ["name", name, e?.name || (shopping ? cats.Groceries : "")],
+    const estimate = e?.amount ?? sum(items.map((i) => i.amount));
+    const matches =
+      e || shopping ? candidates(d, today, income ? estimate : -estimate) : [];
+    const names = new Map(d.accounts.map((a) => [a.id, a.name]));
+    const matchLabel = (x: Tx) =>
       [
-        "amount",
-        amount,
-        e
-          ? String(e.amount / 100)
-          : shopping
-            ? String(sum(items.map((i) => i.amount)) / 100)
-            : "",
-      ],
-      ["date", date, today],
-      ["account", account, "wallet", manual],
-      ["category", category, shopping ? "Groceries" : "Other", cats],
-    ];
-    if (e || shopping)
-      fields.unshift([
-        "match",
-        t(
-          "Match existing instead of adding",
-          "Associer une opération existante",
+        x.name,
+        money(x.amount, !!d.accounts.find((a) => a.id === x.account)?.usd),
+        x.date,
+        names.get(x.account),
+      ].join(" · ");
+    const matchExisting = (id: string, actual = estimate) => {
+      const current = latest.current;
+      if (e) {
+        change(reconcile(current, today, e, id));
+        return;
+      }
+      const selected = candidates(current, today, -actual).find(
+        (x) => x.id === id,
+      );
+      if (
+        !selected ||
+        !shopping ||
+        !items.length ||
+        !items.every((i) => current.entries.includes(i))
+      )
+        throw Error();
+      change({
+        tx: current.tx.map((x) =>
+          x === selected
+            ? {
+                ...x,
+                match: randomUUID(),
+                priorCategory: x.category,
+                category: "Groceries",
+              }
+            : x,
         ),
-        "",
-        {
-          "": t("New transaction", "Nouvelle opération"),
-          ...Object.fromEntries(
-            matches.map((x) => [
-              x.id,
-              x.name + " · " + money(x.amount) + " · " + x.date,
-            ]),
-          ),
-        },
-      ]);
-    ask({
-      title: income ? t("Income", "Revenu") : t("Expense", "Dépense"),
-      fields,
-      submit: (v) => {
-        const match = e ? e.id + e.date : shopping ? randomUUID() : undefined;
-        if (
-          !v.match &&
-          (!cents(v.amount) ||
-            valid(v.date) > today ||
-            ((e || shopping) &&
-              d.accounts.find((a) => a.id === v.account)?.usd))
-        )
-          throw Error();
-        if (
-          v.match &&
-          !latest.current.tx.some((x) => x.id === v.match && !x.match)
-        )
-          throw Error();
-        const tx = v.match
-          ? latest.current.tx.map((x) =>
-              x.id === v.match
-                ? { ...x, match, category: shopping ? "Groceries" : x.category }
-                : x,
+        entries: current.entries.filter((x) => !items.includes(x)),
+      });
+    };
+    const create = () => {
+      const fields: Field[] = [
+        ["name", name, e?.name || (shopping ? cats.Groceries : "")],
+        [
+          "amount",
+          amount,
+          e
+            ? String(e.amount / 100)
+            : shopping
+              ? String(sum(items.map((i) => i.amount)) / 100)
+              : "",
+        ],
+        ["date", date, today],
+        ["account", account, "wallet", manual],
+        ["category", category, shopping ? "Groceries" : "Other", cats],
+      ];
+      ask({
+        title: income ? t("Income", "Revenu") : t("Expense", "Dépense"),
+        info: e
+          ? t(
+              "Enter the full scheduled amount. Edit the plan first if it changed.",
+              "Saisissez le montant prévu en entier. Modifiez le plan si le montant a changé.",
             )
-          : [
-              {
-                id: randomUUID(),
-                amount: cents(v.amount) * (income ? 1 : -1),
-                name: required(v.name),
-                date: v.date,
-                account: v.account,
-                category: v.category,
-                match,
-              },
-              ...latest.current.tx,
+          : undefined,
+        fields,
+        submit: (v) => {
+          const amount = cents(v.amount) * (income ? 1 : -1);
+          const a = latest.current.accounts.find(
+            (x) => x.id === v.account && !x.bank,
+          );
+          if (
+            !a ||
+            !amount ||
+            valid(v.date) > today ||
+            ((e || shopping) && (a.usd || v.category === "Transfer"))
+          )
+            throw Error();
+          if (e && Math.abs(amount) !== e.amount) {
+            Alert.alert(
+              t("Amount differs from plan", "Montant différent du plan"),
+              t(
+                "Nothing was saved. Edit the scheduled amount first.",
+                "Aucun changement. Modifiez d’abord le montant prévu.",
+              ),
+            );
+            return;
+          }
+          const row: Tx = {
+            id: randomUUID(),
+            name: required(v.name),
+            amount,
+            date: v.date,
+            account: v.account,
+            category: v.category,
+          };
+          const commit = () => {
+            const current = latest.current;
+            if (
+              !current.accounts.includes(a) ||
+              current.tx.some((x) => x.id === row.id)
+            )
+              throw Error();
+            if (
+              shopping &&
+              (!items.length ||
+                !items.every((i) => current.entries.includes(i)))
+            )
+              throw Error();
+            const tx = [
+              shopping ? { ...row, match: randomUUID() } : row,
+              ...current.tx,
             ];
-        change({
-          tx,
-          entries: shopping
-            ? d.entries.filter((a) => !items.includes(a))
-            : e
-              ? d.entries.map((a) =>
-                  a.id === e.id ? complete(e, today, d.people) : a,
-                )
-              : d.entries,
-        });
-      },
+            if (e) change(reconcile({ ...current, tx }, today, e, row.id));
+            else
+              change({
+                tx,
+                entries: shopping
+                  ? current.entries.filter((x) => !items.includes(x))
+                  : current.entries,
+              });
+          };
+          const existing = shopping
+            ? candidates(latest.current, today, amount)
+            : [];
+          if (shopping && Math.abs(amount) !== estimate && existing.length) {
+            ask({
+              title: t("Match checkout total", "Associer le total des achats"),
+              fields: [
+                [
+                  "match",
+                  cats.Groceries,
+                  "",
+                  {
+                    "": t("Choose a payment", "Choisir une opération"),
+                    ...Object.fromEntries(
+                      existing.map((x) => [x.id, matchLabel(x)]),
+                    ),
+                  },
+                ],
+              ],
+              label: t(
+                "Use existing transaction",
+                "Utiliser l’opération existante",
+              ),
+              submit: (r) => matchExisting(required(r.match), Math.abs(amount)),
+              actions: [
+                [
+                  t(
+                    "Add a separate transaction",
+                    "Ajouter une opération distincte",
+                  ),
+                  commit,
+                ],
+              ],
+            });
+            return;
+          }
+          const duplicate = possibleDuplicate(latest.current.tx, row);
+          if (duplicate) {
+            const actions: NonNullable<Dialog["actions"]> = [];
+            if (
+              (e || shopping) &&
+              Math.abs(amount) === estimate &&
+              candidates(latest.current, today, amount).some(
+                (x) => x.id === duplicate.id,
+              )
+            ) {
+              actions.push([
+                t("Use existing transaction", "Utiliser l’opération existante"),
+                () => matchExisting(duplicate.id),
+              ]);
+            }
+            actions.push([
+              t(
+                "Add a separate transaction",
+                "Ajouter une opération distincte",
+              ),
+              commit,
+            ]);
+            menu(
+              t("Possible duplicate", "Doublon possible"),
+              actions,
+              matchLabel(duplicate),
+            );
+          } else commit();
+        },
+      });
+    };
+    if (!matches.length) {
+      create();
+      return;
+    }
+    ask({
+      title: t("Match a transaction", "Associer une opération"),
+      info: t(
+        "Choose an existing posted payment or record a separate transaction.",
+        "Choisissez une opération comptabilisée ou créez une opération distincte.",
+      ),
+      fields: [
+        [
+          "match",
+          e?.name || cats.Groceries,
+          "",
+          {
+            "": t("Choose a payment", "Choisir une opération"),
+            ...Object.fromEntries(matches.map((x) => [x.id, matchLabel(x)])),
+          },
+        ],
+      ],
+      label: t("Use existing transaction", "Utiliser l’opération existante"),
+      submit: (v) => matchExisting(required(v.match)),
+      actions: [[t("New transaction", "Nouvelle opération"), create]],
     });
+  }
+  function deleteManualAccount(a: Account) {
+    if (latest.current.tx.some((x) => x.account === a.id && x.match)) {
+      Alert.alert(
+        t("Account has matched payments", "Compte avec des paiements associés"),
+        t(
+          "Undo the matches in Activity before deleting this account.",
+          "Annulez les associations dans Opérations avant de supprimer ce compte.",
+        ),
+      );
+      return;
+    }
+    confirm(
+      t(
+        "Delete account and its transactions?",
+        "Supprimer le compte et ses opérations ?",
+      ),
+      () =>
+        change({
+          accounts: latest.current.accounts.filter((b) => b.id !== a.id),
+          tx: latest.current.tx.filter((x) => x.account !== a.id),
+        }),
+    );
   }
   function editAccount(a?: Account) {
     const fields: Field[] = [
@@ -690,24 +842,11 @@ export default function App() {
         });
       },
       actions:
-        a && a.id !== "wallet"
-          ? [
-              [
-                del,
-                () =>
-                  confirm(del, () =>
-                    change({
-                      accounts: latest.current.accounts.filter((b) => b !== a),
-                      tx: latest.current.tx.filter((x) => x.account !== a.id),
-                    }),
-                  ),
-              ],
-            ]
-          : [],
+        a && a.id !== "wallet" ? [[del, () => deleteManualAccount(a)]] : [],
     });
   }
   const accountRow = (a: Account) => {
-    const value = balance(a, d.tx);
+    const value = balance(a, d.tx, today);
     const months =
       a.payment && value < 0 ? payoff(-value, a.apr || 0, a.payment) : 0;
     return (
@@ -739,13 +878,7 @@ export default function App() {
           .join(" · ")}
         on={
           a.bank === "archive"
-            ? () =>
-                confirm(del, () =>
-                  change({
-                    accounts: latest.current.accounts.filter((b) => b !== a),
-                    tx: latest.current.tx.filter((x) => x.account !== a.id),
-                  }),
-                )
+            ? ()=>deleteManualAccount(a)
             : a.bank
               ? undefined
               : () => editAccount(a)
@@ -808,7 +941,16 @@ export default function App() {
         " · " +
         money(x.amount, !!d.accounts.find((a) => a.id === x.account)?.usd),
       fields: [
-        ["category", category, x.category, cats],
+        [
+          "category",
+          category,
+          x.category,
+          x.match
+            ? Object.fromEntries(
+                Object.entries(cats).filter(([k]) => k !== "Transfer"),
+              )
+            : cats,
+        ],
         ["rule", t("Remember this merchant", "Retenir ce marchand"), "no", yes],
       ],
       submit: (v) =>
@@ -821,19 +963,40 @@ export default function App() {
               ? { ...d.rules, [x.name.toLowerCase()]: v.category }
               : d.rules,
         }),
-      actions: canDelete
+      actions: x.match
         ? [
             [
-              del,
+              t("Undo match", "Annuler l’association"),
               () =>
-                confirm(del, () =>
-                  change({
-                    tx: latest.current.tx.filter((a) => a.id !== x.id),
-                  }),
+                confirm(
+                  t(
+                    "Keep the transaction and undo this match?",
+                    "Garder l’opération et annuler cette association ?",
+                  ),
+                  () => {
+                    if (
+                      latest.current.tx.some(
+                        (a) => a.id === x.id && a.match === x.match,
+                      )
+                    )
+                      change(undoMatch(latest.current, x.id));
+                  },
                 ),
             ],
           ]
-        : [],
+        : canDelete
+          ? [
+              [
+                del,
+                () =>
+                  confirm(del, () =>
+                    change({
+                      tx: latest.current.tx.filter((a) => a.id !== x.id),
+                    }),
+                  ),
+              ],
+            ]
+          : [],
     });
   }
   const importFile = () => {
@@ -889,6 +1052,58 @@ export default function App() {
             +t("Money in", "Entrées")+": "+money(inflow,!!dest.usd)+"\n"
             +t("Money out", "Sorties")+": "+money(outflow,!!dest.usd)+"\n"
             +t("Net change", "Variation nette")+": "+money(inflow-outflow,!!dest.usd);
+          const checkDuplicates = (selected: Tx[]) => {
+            const review = importReview(latest.current.tx, [
+              ...result.rows.filter((x) => existing.has(x.id)),
+              ...selected,
+            ]);
+            const reviewPage = (start: number, approved: Tx[]) => {
+              const page = review.possible.slice(start, start + 20);
+              if (!page.length) {
+                if (!approved.length) {
+                  Alert.alert(
+                    t("Nothing new to import", "Aucune nouvelle opération"),
+                  );
+                  return;
+                }
+                commit(approved);
+                return;
+              }
+              ask({
+                title: t("Possible duplicates", "Doublons possibles"),
+                info:
+                  t(
+                    "Same account, date and amount as an existing transaction. Only add a row if it is a separate payment.",
+                    "Même compte, date et montant. Ajoutez uniquement les paiements distincts.",
+                  ) +
+                  " · " +
+                  (start + 1) +
+                  "–" +
+                  (start + page.length) +
+                  " / " +
+                  review.possible.length,
+                fields: page.map((x, i): Field => [
+                  "duplicate" + i,
+                  x.date + " · " + x.name + " · " + money(x.amount, !!dest.usd),
+                  "skip",
+                  {
+                    skip: t("Skip", "Ignorer"),
+                    keep: t("Add separately", "Ajouter séparément"),
+                  },
+                ]),
+                label:
+                  start + page.length < review.possible.length
+                    ? t("Next", "Suivant")
+                    : t("Import selected", "Importer la sélection"),
+                submit: (v) =>
+                  reviewPage(start + page.length, [
+                    ...approved,
+                    ...page.filter((_, i) => v["duplicate" + i] === "keep"),
+                  ]),
+              });
+            };
+            reviewPage(0, review.fresh);
+          };
           const commit = (selected: Tx[]) => {
             const current = latest.current;
             const a = current.accounts.find(x=>x.id===dest.id && !x.bank);
@@ -913,7 +1128,7 @@ export default function App() {
                 const net=sum(selected.map(x=>x.amount));
                 Alert.alert(t("Confirm PDF import", "Confirmer l’import PDF"),selected.length+" · "+t("Net change", "Variation nette")+" "+money(net,!!dest.usd),[
                   {text:t("Cancel","Annuler"),style:"cancel"},
-                  {text:t("Import","Importer"),onPress:()=>commit(selected)}
+                  {text:t("Import","Importer"),onPress:()=>checkDuplicates(selected)}
                 ]);
               },
             });
@@ -921,8 +1136,8 @@ export default function App() {
             const sample=candidates.slice(0,10).map(x=>x.date+" · "+x.name+" · "+money(x.amount,!!dest.usd)).join("\n");
             ask({
               title:t("Review transaction import", "Vérifier l’import"),
-              info:totals+"\n\n"+sample+(candidates.length>10?"\n"+t("… and ", "… et ")+(candidates.length-10)+t(" more", " autres"):"")+"\n\n"+t("Check direction and totals before importing. Different export formats can contain the same transactions with different IDs.", "Vérifiez le sens et les totaux. Différents formats peuvent contenir les mêmes opérations avec des identifiants différents."),
-              fields:[],label:t("Import transactions", "Importer les opérations"),submit:()=>commit(candidates),
+              info:totals+"\n\n"+sample+(candidates.length>10?"\n"+t("… and ", "… et ")+(candidates.length-10)+t(" more", " autres"):"")+"\n\n"+t("Check direction and totals before importing. You can review possible duplicates before saving.", "Vérifiez le sens et les totaux. Vérifiez les doublons possibles avant l’enregistrement."),
+              fields:[],label:t("Import transactions", "Importer les opérations"),submit:()=>checkDuplicates(candidates),
             });
           }
         } catch (error) {
@@ -1246,18 +1461,33 @@ export default function App() {
         ? t("Replace local data", "Remplacer les données")
         : t("Export", "Exporter"),
       info: t(
-        "Use 12+ characters. Disconnect banks before restoring. Links are excluded.",
-        "Utilisez au moins 12 caractères. Déconnectez les banques avant de restaurer. Liens exclus.",
+        "Use 12+ characters. Disconnect banks before restoring. Links are excluded. Device lock stays on if enabled on either device.",
+        "Utilisez au moins 12 caractères. Déconnectez les banques avant de restaurer. Liens exclus. Le verrouillage reste actif s’il est activé sur un des appareils.",
       ),
       fields: [["secret", t("Passphrase", "Phrase secrète")]],
       submit: async (v) => {
         if (!read) return backup(d, v.secret);
         if (d.links.length) throw Error();
-        const copy = await restore(v.secret);
+        const copy = await restore(v.secret, latest.current.lock);
+        if (
+          copy?.lock &&
+          !(
+            await authenticateAsync({
+              promptMessage: t(
+                "Verify device lock before restoring",
+                "Vérifier le verrouillage avant de restaurer",
+              ),
+            })
+          ).success
+        )
+          return;
         if (copy)
-          confirm(t("Replace everything?", "Tout remplacer ?"), () =>
-            change(copy),
-          );
+          confirm(t("Replace everything?", "Tout remplacer ?"), () => {
+            if (!latest.current.links.length) {
+              change({ ...copy, lock: copy.lock || latest.current.lock });
+              jump(0);
+            }
+          });
       },
     });
   }
@@ -1353,7 +1583,7 @@ export default function App() {
     Object.entries(benefits)
       .filter(([k, days]) => k in d.benefits && days.includes(x))
       .map(([k]) => {
-        const paid = d.tx.some((a) => a.match === k + x);
+        const paid = d.tx.some((a) => a.match === k + x && posted(a,today) && a.amount===d.benefits[k]);
         return (
           <Row
             key={k + x}
@@ -1365,6 +1595,7 @@ export default function App() {
                 ? undefined
                 : () =>
                     transaction(true, {
+                      type:"pay",
                       name: k,
                       date: x,
                       id: k,
@@ -1659,8 +1890,35 @@ export default function App() {
   );
   const pair = possibleTransfer(d.tx, d.accounts);
   const suggest = subscriptions(d, today);
+  const suspect = d.tx.find((x) => {
+    if (!x.match || x.settlement) return false;
+    const e = d.entries.find((a) => a.id === x.match!.slice(0, -10));
+    return (
+      e &&
+      (e.type === "pay" || e.type === "bill") &&
+      x.amount !== (e.type === "pay" ? e.amount : -e.amount)
+    );
+  });
+  const unmatchedWarning = suspect && (
+    <Card>
+      {title(t("Review a past match", "Vérifier une association passée"))}
+      {note(
+        t(
+          "This transaction differs from the current scheduled amount. Open it to undo an incorrect match.",
+          "Le montant diffère du montant prévu actuel. Ouvrez l’opération pour annuler une erreur.",
+        ),
+      )}
+      <Row
+        name={suspect.name}
+        note={suspect.date}
+        value={money(suspect.amount)}
+        on={() => editTx(suspect)}
+      />
+    </Card>
+  );
   const review = (
     <>
+      {unmatchedWarning}
       {pair && (
         <Card>
           {title(t("Possible transfer", "Virement possible"))}
@@ -1723,13 +1981,13 @@ export default function App() {
     if(activityAccount&&x.account!==activityAccount)return false;
     if(activityKind==="transfer"&&x.category!=="Transfer")return false;
     if(activityKind==="pending"&&!x.pending)return false;
-    if(activityKind==="in"&&(x.amount<=0||x.category==="Transfer"||x.pending))return false;
-    if(activityKind==="out"&&(x.amount>=0||x.category==="Transfer"||x.pending))return false;
+    if(activityKind==="in"&&(x.amount<=0||x.category==="Transfer"||!posted(x,today)))return false;
+    if(activityKind==="out"&&(x.amount>=0||x.category==="Transfer"||!posted(x,today)))return false;
     const query=activityQuery.trim().toLowerCase();
     return !query||[x.name,x.date,cats[x.category]||x.category,d.accounts.find(a=>a.id===x.account)?.name||""].join(" ").toLowerCase().includes(query);
   }).sort((a,b)=>b.date.localeCompare(a.date)) : [];
   const activityCad=new Set(d.accounts.filter(a=>!a.usd).map(a=>a.id));
-  const activityNet=sum(activityRows.filter(x=>!x.pending&&x.category!=="Transfer"&&activityCad.has(x.account)).map(x=>x.amount));
+  const activityNet=sum(activityRows.filter(x=>posted(x,today)&&x.category!=="Transfer"&&activityCad.has(x.account)).map(x=>x.amount));
   const clearActivity=()=>{setActivityRange(undefined);setActivityCategory("");setActivityAccount("");setActivityQuery("");setActivityKind("all");more(25)};
   const activityOptions: [typeof activityKind,string][] = [["all",t("All","Toutes")],["in",income],["out",expense],["transfer",t("Transfers","Virements")],["pending",t("Pending","En attente")]];
   const finance = tab === 1 && (
@@ -1796,7 +2054,7 @@ export default function App() {
           <Card>
             {activityRows.length?activityRows.slice(0,limit).map(x=>(
               <Row key={x.id} icon={x.category==="Transfer"?"swap-horizontal-outline":x.amount>0?"arrow-down-circle-outline":"arrow-up-circle-outline"} name={x.name}
-                note={x.date+" · "+(cats[x.category]||x.category||t("Other","Autre"))+" · "+(d.accounts.find(a=>a.id===x.account)?.name||account)+(x.pending?" · "+t("Pending","En attente"):"")}
+                note={x.date+" · "+(cats[x.category]||x.category||t("Other","Autre"))+" · "+(d.accounts.find(a=>a.id===x.account)?.name||account)+(x.pending?" · "+t("Pending","En attente"):x.date>today?" · "+t("Future","À venir"):x.match?" · "+t("Matched","Associée"):"")}
                 value={money(x.amount,!!d.accounts.find(a=>a.id===x.account)?.usd)} color={x.amount<0?c.danger:c.accent} on={()=>editTx(x)}/>
             )):note(t("No transactions match these filters.","Aucune opération ne correspond aux filtres."))}
             {limit<activityRows.length&&<Btn name={t("Show more transactions","Voir plus d’opérations")} on={()=>more(limit+25)}/>}
@@ -1836,6 +2094,7 @@ export default function App() {
   );
   const home = tab === 0 && (
     <>
+      {unmatchedWarning}
       {financeDashboard(true)}
       {!d.people.length&&<Card>
         {title(t("Set up your household","Configurer votre foyer"))}

@@ -50,6 +50,8 @@ export type Tx = {
   account: string;
   pending?: boolean;
   match?: string;
+  settlement?: Entry;
+  priorCategory?: string;
   previous?: string;
 };
 export type Person = {
@@ -185,14 +187,141 @@ export const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
 export const debt = (kind: string) =>
   ["Card", "Mortgage", "Auto", "Student", "LOC", "Loan"].includes(kind);
 export const cash = (kind: string) => ["Cash", "Savings"].includes(kind);
-export function balance(a: Account, tx: Tx[]) {
+export function posted(t: Tx, today: string) {
+  return !t.pending && t.date <= today;
+}
+
+export function balance(a: Account, tx: Tx[], today = iso()) {
   return (
     a.balance +
     (a.bank
       ? 0
-      : sum(tx.filter((t) => t.account === a.id).map((t) => t.amount)))
+      : sum(
+          tx
+            .filter((t) => t.account === a.id && posted(t, today))
+            .map((t) => t.amount),
+        ))
   );
 }
+// Posted spending and outstanding commitments must use the same cutoff on every screen.
+export function financialState(
+  d: Data,
+  today: string,
+  end: string,
+  benefits: Record<string, string[]>,
+) {
+  const accounts = d.accounts.filter((a) => !a.usd);
+  const ids = new Set(accounts.map((a) => a.id));
+  const active = accounts.filter((a) => a.bank !== "archive");
+  const activeIds = new Set(active.map((a) => a.id));
+  const eligible = d.tx.filter(
+    (t) => ids.has(t.account) && t.category !== "Transfer" && t.date <= today,
+  );
+  const ledger = eligible.filter((t) => posted(t, today));
+  const pending = eligible.filter((t) => t.pending && activeIds.has(t.account));
+  const matched = new Map(
+    eligible
+      .filter((t) => t.match && activeIds.has(t.account))
+      .map((t) => [t.match!, t]),
+  );
+  const flows: {
+    id: string;
+    date: string;
+    name: string;
+    amount: number;
+    type: "income" | "bill";
+    entry?: Entry;
+    benefit?: string;
+    overdue: boolean;
+  }[] = [];
+  if (end >= today) {
+    for (const e of d.entries) {
+      if (e.done || !(e.type === "bill" || e.type === "pay") || e.amount <= 0)
+        continue;
+      for (const date of dates(e, end)) {
+        const id = e.id + date,
+          payment = matched.get(id);
+        const income = e.type === "pay";
+        if (income && date < today) continue;
+        if (
+          payment &&
+          payment.amount === (income ? e.amount : -e.amount) &&
+          (!income || !payment.pending)
+        )
+          continue;
+        flows.push({
+          id,
+          date,
+          name: e.name,
+          amount: e.amount,
+          type: income ? "income" : "bill",
+          entry: e,
+          overdue: date < today,
+        });
+      }
+    }
+    for (const [key, amount] of Object.entries(d.benefits)) {
+      if (amount <= 0) continue;
+      for (const date of benefits[key] || []) {
+        const id = key + date,
+          payment = matched.get(id);
+        if (
+          date < today ||
+          date > end ||
+          (payment && !payment.pending && payment.amount === amount)
+        )
+          continue;
+        flows.push({
+          id,
+          date,
+          name: key,
+          amount,
+          type: "income",
+          benefit: key,
+          overdue: false,
+        });
+      }
+    }
+  }
+  flows.sort((a, b) => a.date.localeCompare(b.date));
+  const values = active.map((a) => ({
+    kind: a.kind,
+    value: balance(a, d.tx, today),
+  }));
+  const available = sum(values.filter((a) => cash(a.kind)).map((a) => a.value));
+  const cards = sum(
+    values.filter((a) => a.kind === "Card").map((a) => Math.max(0, -a.value)),
+  );
+  const reserved = sum(
+    d.entries
+      .filter((e) => e.type === "goal" && !e.done)
+      .map((e) => Math.max(0, e.saved)),
+  );
+  const bills = sum(
+    flows.filter((f) => f.type === "bill").map((f) => f.amount),
+  );
+  const safe =
+    available -
+    cards -
+    reserved -
+    bills +
+    sum(pending.filter((t) => t.amount < 0).map((t) => t.amount));
+  const forecast =
+    safe + sum(flows.filter((f) => f.type === "income").map((f) => f.amount));
+  return {
+    flows,
+    ledger,
+    pending,
+    available,
+    cards,
+    reserved,
+    bills,
+    safe,
+    forecast,
+    net: sum(values.map((a) => a.value)),
+  };
+}
+
 export function summary(
   d: Data,
   today: string,
@@ -200,47 +329,10 @@ export function summary(
 ) {
   const month = today.slice(0, 7),
     end = iso(new Date(day(today).getFullYear(), day(today).getMonth() + 1, 0));
-  const accounts = d.accounts.filter((a) => !a.usd),
-    ledger = d.tx.filter(
-      (t) =>
-        accounts.some((a) => a.id === t.account) && t.category !== "Transfer",
-    );
-  const total = (filter: (a: Account) => boolean) =>
-    sum(
-      accounts
-        .filter((a) => a.bank !== "archive" && filter(a))
-        .map((a) => balance(a, d.tx)),
-    );
-  const bills = d.entries
-    .filter((e) => !e.done && e.type === "bill")
-    .flatMap((e) => dates(e, end).map(() => e.amount));
-  const pay = d.entries
-    .filter((e) => !e.done && e.type === "pay")
-    .flatMap((e) =>
-      dates(e, end)
-        .filter((x) => x >= today)
-        .map(() => e.amount),
-    );
-  const benefitsDue = Object.entries(d.benefits).flatMap(
-    ([k, v]) =>
-      benefits[k]
-        ?.filter(
-          (x) => x >= today && x <= end && !d.tx.some((t) => t.match === k + x),
-        )
-        .map(() => v) || [],
-  );
-  const reserved = sum(
-    d.entries.filter((e) => e.type === "goal").map((e) => e.saved),
-  );
-  const available = total((a) => cash(a.kind)),
-    cards = sum(
-      accounts
-        .filter((a) => a.bank !== "archive" && a.kind === "Card")
-        .map((a) => Math.max(0, -balance(a, d.tx))),
-    );
-  const safe = available - cards - reserved - sum(bills);
+  const { ledger, available, cards, reserved, bills, safe, forecast, net } =
+    financialState(d, today, end, benefits);
   const spend = (prefix: string, cat?: string) =>
-    -sum(
+    sum(
       ledger
         .filter(
           (t) =>
@@ -248,17 +340,17 @@ export function summary(
             t.amount < 0 &&
             (!cat || t.category === cat),
         )
-        .map((t) => t.amount),
+        .map((t) => -t.amount),
     );
   return {
     safe,
     available,
     cards,
     reserved,
-    bills: sum(bills),
-    forecast: safe + sum(pay) + sum(benefitsDue),
+    bills,
+    forecast,
     daily: Math.floor(safe / (+end.slice(-2) - +today.slice(-2) + 1)),
-    net: total(() => true),
+    net,
     spend,
     ledger,
     month,
@@ -310,6 +402,8 @@ export function merge(
       ...t,
       category: old?.category || categorize(t.name, rules),
       match: old?.match,
+      settlement: old?.settlement,
+      priorCategory: old?.priorCategory,
     });
   }
   removed.forEach((id) => map.delete(id));
