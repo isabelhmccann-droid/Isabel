@@ -1,3 +1,4 @@
+import { notices } from "./renewals";
 import * as N from "expo-notifications";
 import { Data, iso, shift, dates } from "./model";
 N.setNotificationHandler({
@@ -18,15 +19,20 @@ export async function reminders(d: Data) {
       .flatMap((e) => dates(e, shift(today, 30)))
       .filter((x) => x >= today),
   );
-  for (const x of days) {
+  const alerts = notices(d, today);
+  for (const x of new Set([...days, ...alerts])) {
     const date = new Date(x + "T09:00:00");
     if (+date > Date.now())
       await N.scheduleNotificationAsync({
         content: {
-          title: "Isabel",
-          body: d.fr
-            ? "Consultez votre journée."
-            : "Check your household agenda.",
+          title: "Family · Famille",
+          body: alerts.has(x)
+            ? d.fr
+              ? "Vérifiez vos renouvellements à venir."
+              : "Review upcoming subscription renewals."
+            : d.fr
+              ? "Consultez votre journée."
+              : "Check your household agenda.",
         },
         trigger: { type: N.SchedulableTriggerInputTypes.DATE, date },
       });

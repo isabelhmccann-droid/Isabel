@@ -263,8 +263,8 @@ export function Sheet({
                 ) : (
                   <TextInput
                     accessibilityLabel={title}
-                    secureTextEntry={key === "secret"}
-                    autoCapitalize={key === "secret" ? "none" : "sentences"}
+                    secureTextEntry={key.startsWith("secret")}
+                    autoCapitalize={key.startsWith("secret") ? "none" : "sentences"}
                     keyboardType={
                       [
                         "amount",

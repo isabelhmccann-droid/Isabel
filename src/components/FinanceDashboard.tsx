@@ -146,6 +146,11 @@ export function FinanceDashboard(p:Props){
         {heading(t("Cash cushion","Marge de trésorerie"),{label:t("Accounts","Comptes"),on:p.onAccounts})}
         <T size={30} bold color={plan.projectedCash<0?c.danger:c.accent}>{p.money(plan.projectedCash)}</T>
         <T color={c.muted} size={13}>{t("Conservative estimate from today through selected period end.","Estimation prudente d’aujourd’hui à la fin de la période.")}</T>
+        {!p.hidden&&plan.hasInputs&&<View style={{padding:14,borderRadius:14,gap:6,backgroundColor:c.bg}}>
+          <T bold color={plan.low.amount<0?c.danger:c.accent}>{plan.low.amount<0?t("Projected shortfall","Manque prévu"):t("Lowest projected cushion","Marge minimale prévue")} · {short(plan.low.date)}</T>
+          <T bold size={22}>{p.money(Math.abs(plan.low.amount))}</T>
+          <T size={12} color={c.muted}>{t("Includes overdue bills today and puts bills before same-day pay. Unplanned spending is excluded.","Inclut les retards aujourd’hui et place les factures avant la paie du jour. Dépenses imprévues exclues.")}</T>
+        </View>}
         {breakdown(t("Current cash & savings","Liquidités actuelles"),plan.cashNow)}
         {breakdown(t("Card debt reserve","Réserve pour cartes"),-plan.cardDebt,true)}
         {breakdown(t("Savings goals reserved","Épargne réservée"),-plan.reserved,true)}
