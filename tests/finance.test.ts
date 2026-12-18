@@ -13,7 +13,7 @@ import {
   Entry,
   Tx,
 } from "../src/model";
-import { statement } from "../src/import";
+import { statement, pdfStatement } from "../src/import";
 import benefits from "../src/benefits.json";
 import holidays from "../src/holidays.json";
 const bill: Entry = {
@@ -174,4 +174,32 @@ test("archived and synced snapshots do not double count imported transactions", 
   d.accounts[0].balance = 25000;
   d.tx = [x];
   assert.equal(summary(d, bill.date, {}).safe, 25000);
+});
+
+test("Canadian bank-style exports: RBC columns, credit card amounts and split debits", () => {
+  const rbc = 'Account Type,Account Number,Transaction Date,Description 1,Description 2,CAD$,USD$\nChequing,fixture,12/03/2026,Payroll,Employer,"1,200.50",\nChequing,fixture,12/04/2026,Grocer,City,-25.75,';
+  const rows=statement(rbc,"rbc",{dateOrder:"mdy",currency:"CAD"});
+  assert.deepEqual(rows.map(x=>[x.date,x.amount,x.name]),[
+    ["2026-12-03",120050,"Payroll · Employer"],
+    ["2026-12-04",-2575,"Grocer · City"]
+  ]);
+  assert.throws(()=>statement(rbc,"rbc",{dateOrder:"mdy",currency:"USD"}));
+  assert.throws(()=>statement(rbc.replace("Chequing,fixture,12/04","Chequing,other,12/04"),"rbc",{dateOrder:"mdy"}));
+  const credit = 'Transaction Date,Posted Date,Description,Debit,Credit\n12/03/2026,12/04/2026,Store,31.25,\n12/05/2026,12/05/2026,Payment,,50.00';
+  assert.deepEqual(statement(credit,"capital",{dateOrder:"mdy"}).map(x=>x.amount),[-3125,5000]);
+  const card='Date,Description,Amount\n2026-12-03,Store,10.20\n2026-12-04,Payment,-20';
+  assert.deepEqual(statement(card,"pc",{reverse:true}).map(x=>x.amount),[-1020,2000]);
+  assert.throws(()=>statement("Date,Description,Amount\n01/02/2026,Store,-10","rbc"));
+  assert.throws(()=>statement("Date,Description,Amount\n2026-12-01,Store,NaN","rbc"));
+  assert.throws(()=>statement("Date,Description,Debit,Credit\n2026-12-01,Store,10,20","rbc"));
+});
+test("statement candidate parser requires a consistent explicit PDF layout and closing date", () => {
+  const sample = "Dec 28 Dec 29 Grocery $32.15\nJan 2 Jan 3 Payment ($70.00)\nJan 5 Total $200.00\nJan 6 Ambiguous 20.00 55.00";
+  const result=pdfStatement(sample,"pc",{periodEnd:"2027-01-08",reverse:true});
+  assert.deepEqual(result.rows.map(x=>[x.date,x.amount]),[["2026-12-28",-3215],["2027-01-02",7000]]);
+  assert.equal(result.skipped,2);
+  assert.throws(()=>pdfStatement(sample,"pc",{}));
+  const balance=pdfStatement("2026-12-04 Store -10.50 100.00","rbc",{pdfBalanceColumn:true});
+  assert.equal(balance.rows[0].amount,-1050);
+  assert.throws(()=>pdfStatement("2026-12-04 Store -10.50 100.00","rbc",{}));
 });

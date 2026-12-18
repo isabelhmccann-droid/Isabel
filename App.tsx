@@ -56,9 +56,9 @@ import {
   mortgage,
   payoff,
 } from "./src/model";
-import { load, save, backup, restore, pick } from "./src/local";
+import { load, save, backup, restore, pickStatement } from "./src/local";
 import { reminders } from "./src/reminders";
-import { statement } from "./src/import";
+import { statement, pdfStatement, ImportOptions } from "./src/import";
 import * as bank from "./src/bank";
 import benefits from "./src/benefits.json";
 import holidays from "./src/holidays.json";
@@ -806,25 +806,107 @@ export default function App() {
         : [],
     });
   }
-  const importFile = () =>
-    ask({
-      title: t("Import statement", "Importer un relevé"),
+  const importFile = () => {
+    const options = Object.keys(manual);
+    if (!options.length) {
+      Alert.alert(t("Create a manual account first", "Créez d’abord un compte manuel"));
+      return;
+    }
+    const choose = (pdf: boolean) => ask({
+      title: pdf ? t("Import PDF statement", "Importer un relevé PDF") : t("Import bank transactions", "Importer des opérations"),
       info: t(
-        "OFX, QFX or CSV with Date (YYYY-MM-DD), Description, Amount (negative for spending) and optional ID. Use the matching currency.",
-        "OFX, QFX ou CSV avec Date (AAAA-MM-JJ), Description, Montant (dépense négative) et ID facultatif. Vérifiez la devise.",
-      ),
-      fields: [["account", account, "wallet", manual]],
+        "Choose a matching account and transaction direction. The original file stays on this phone; Isabel reads it locally and removes its temporary copy. Set your manual account’s opening balance to the balance before the first imported transaction.",
+        "Choisissez le compte et le sens des opérations. Le fichier reste sur ce téléphone et sa copie temporaire est supprimée. Utilisez le solde avant la première opération importée.",
+      ) + (pdf ? "\n\n" + t("PDFs with selectable text only, Android 15+. Review every transaction against the statement. Complex or scanned PDFs may need CSV or manual entry.", "PDF avec texte sélectionnable, Android 15+. Vérifiez chaque opération avec le relevé.") : ""),
+      fields: [
+        ["account", account, options[0], manual],
+        ["dateOrder", t("Numeric date format", "Format des dates"), "auto", {auto:"ISO / " + t("unambiguous", "non ambigu"),mdy:"MM/DD/YYYY",dmy:"DD/MM/YYYY"}],
+        ["sign", t("Single amount direction", "Sens du montant"), "normal", {normal:t("Purchases are negative", "Dépenses négatives"),reverse:t("Purchases are positive", "Dépenses positives")}],
+        ...(pdf ? [
+          ["periodEnd",t("Statement closing date (YYYY-MM-DD; required if rows omit the year)", "Date de clôture (AAAA-MM-JJ si année absente)"),""],
+          ["pdfLayout",t("PDF amount columns", "Colonnes de montants"),"single",{single:t("One amount", "Un montant"),balance:t("Amount then running balance", "Montant puis solde")}],
+        ] as Field[] : []),
+      ],
+      label: t("Choose file", "Choisir le fichier"),
       submit: async (v) => {
-        const file = await pick();
-        if (!file) return;
-        const rows = statement(file, v.account);
-        confirm(rows.length + " · " + manual[v.account], () =>
-          change({
-            tx: merge(latest.current.tx, rows, [], latest.current.rules),
-          }),
-        );
+        try {
+          const file = await pickStatement();
+          if (!file) return;
+          if (file.pdf !== pdf) throw Error(t("Select the matching import file type.", "Choisissez le type de fichier correspondant."));
+          const dest=latest.current.accounts.find(a=>a.id===v.account && !a.bank);
+          if (!dest) throw Error(t("The selected manual account is unavailable.", "Compte manuel indisponible."));
+          const settings: ImportOptions = {
+            dateOrder: v.dateOrder as ImportOptions["dateOrder"],
+            reverse:v.sign==="reverse",
+            currency:dest.usd?"USD":"CAD",
+            periodEnd:v.periodEnd || undefined,
+            pdfBalanceColumn:v.pdfLayout==="balance",
+          };
+          const result=pdf ? pdfStatement(file.text, v.account, settings) : {rows:statement(file.text,v.account,settings),skipped:0};
+          const existing=new Set(latest.current.tx.map(x=>x.id));
+          const candidates=result.rows.filter(x=>!existing.has(x.id));
+          const duplicates=result.rows.length-candidates.length;
+          if(!candidates.length){
+            Alert.alert(t("Nothing new to import", "Aucune nouvelle opération"),t("These transactions already exist in this account.", "Ces opérations existent déjà dans ce compte."));
+            return;
+          }
+          const inflow=sum(candidates.filter(x=>x.amount>0).map(x=>x.amount));
+          const outflow=sum(candidates.filter(x=>x.amount<0).map(x=>-x.amount));
+          const dates=candidates.map(x=>x.date).sort();
+          const totals=t("Account", "Compte")+": "+dest.name+" ("+(dest.usd?"USD":"CAD")+")\n"
+            +dates[0]+" – "+dates[dates.length-1]+"\n"
+            +t("New candidates", "Nouvelles opérations")+": "+candidates.length+" · "+t("Duplicates skipped", "Doublons ignorés")+": "+duplicates+"\n"
+            +t("Money in", "Entrées")+": "+money(inflow,!!dest.usd)+"\n"
+            +t("Money out", "Sorties")+": "+money(outflow,!!dest.usd)+"\n"
+            +t("Net change", "Variation nette")+": "+money(inflow-outflow,!!dest.usd);
+          const commit = (selected: Tx[]) => {
+            const current = latest.current;
+            const a = current.accounts.find(x=>x.id===dest.id && !x.bank);
+            if (!a || !!a.usd!==!!dest.usd) throw Error(t("Account changed during review", "Compte modifié pendant la vérification"));
+            const ids=new Set(current.tx.map(x=>x.id));
+            const fresh=selected.filter(x=>!ids.has(x.id));
+            if (!fresh.length) return;
+            change({tx:merge(current.tx,fresh,[],current.rules)});
+            Alert.alert(t("Import complete", "Import terminé"),fresh.length+" "+t("transactions added. Check your account balance against the bank.", "opérations ajoutées. Vérifiez le solde avec la banque."));
+          };
+          if(pdf){
+            // Rows extracted from heterogeneous layouts are unverified candidates.
+            // Default to skipping every row; confirm each amount/direction explicitly.
+            ask({
+              title:t("Review PDF transactions", "Vérifier les opérations PDF"),
+              info:totals+"\n"+t("Date-like lines not parsed", "Lignes datées non lues")+": "+result.skipped+"\n\n"+t("Compare with the original statement. Select only confirmed transactions. The totals above include all candidates, not your final selection. Previous/current balances and split debit/credit columns are not reliably inferred.", "Comparez avec le relevé. Sélectionnez uniquement les opérations confirmées. Les totaux concernent tous les candidats."),
+              fields:candidates.map((x,i):Field=>["row"+i,x.date+" · "+x.name+" · "+money(x.amount,!!dest.usd),"skip",{skip:t("Skip", "Ignorer"),keep:t("Confirm", "Confirmer"),reverse:t("Reverse sign", "Inverser le signe")}]),
+              label:t("Import confirmed rows", "Importer les opérations confirmées"),
+              submit:(review)=>{
+                const selected=candidates.flatMap((x,i)=>review["row"+i]==="keep"?[x]:review["row"+i]==="reverse"?[{...x,amount:-x.amount}]:[]);
+                if(!selected.length){Alert.alert(t("No confirmed rows", "Aucune opération confirmée"));return;}
+                const net=sum(selected.map(x=>x.amount));
+                Alert.alert(t("Confirm PDF import", "Confirmer l’import PDF"),selected.length+" · "+t("Net change", "Variation nette")+" "+money(net,!!dest.usd),[
+                  {text:t("Cancel","Annuler"),style:"cancel"},
+                  {text:t("Import","Importer"),onPress:()=>commit(selected)}
+                ]);
+              },
+            });
+          } else {
+            const sample=candidates.slice(0,10).map(x=>x.date+" · "+x.name+" · "+money(x.amount,!!dest.usd)).join("\n");
+            ask({
+              title:t("Review transaction import", "Vérifier l’import"),
+              info:totals+"\n\n"+sample+(candidates.length>10?"\n"+t("… and ", "… et ")+(candidates.length-10)+t(" more", " autres"):"")+"\n\n"+t("Check direction and totals before importing. Different export formats can contain the same transactions with different IDs.", "Vérifiez le sens et les totaux. Différents formats peuvent contenir les mêmes opérations avec des identifiants différents."),
+              fields:[],label:t("Import transactions", "Importer les opérations"),submit:()=>commit(candidates),
+            });
+          }
+        } catch (error) {
+          const message=error instanceof Error ? error.message : "";
+          // Known parser errors contain no account details or raw statement contents.
+          Alert.alert(t("Could not import statement", "Import impossible"),message || t("Check the export format.", "Vérifiez le format."));
+        }
       },
     });
+    menu(t("Import from your bank", "Importer de votre banque"), [
+      [t("Transaction export · CSV / OFX / QFX / QBO", "Opérations · CSV / OFX / QFX"),()=>choose(false)],
+      [t("PDF statement · review required", "Relevé PDF · vérification requise"),()=>choose(true)],
+    ],t("RBC, PC Financial, Capital One and compatible bank exports. No linked bank or Plaid credentials required.", "RBC, PC Finance, Capital One et autres exports compatibles. Aucune connexion bancaire ni clé Plaid requise."));
+  };
   const eventDate = (ev: CalendarEvent, end = false) => {
     const raw = new Date(end ? ev.endDate : ev.startDate);
     return ev.allDay ? raw.toISOString().slice(0, 10) : iso(raw);
@@ -1286,7 +1368,7 @@ export default function App() {
           ),
         )
       )}
-      <Btn name={t("Import statement", "Importer un relevé")} on={importFile} />
+      <Btn primary name={t("Import transactions or statement", "Importer opérations ou relevé")} on={importFile} />
     </Card>
   );
   const benefitRows = (x: string) =>

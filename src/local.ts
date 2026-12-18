@@ -9,6 +9,7 @@ import { fromByteArray, toByteArray } from "base64-js";
 import { File, Paths } from "expo-file-system";
 import { shareAsync } from "expo-sharing";
 import { getDocumentAsync } from "expo-document-picker";
+import { requireNativeModule } from "expo";
 import { Data, initial } from "./model";
 export async function secret(name: string) {
   const value = await SecureStore.getItemAsync(name);
@@ -54,6 +55,29 @@ export async function pick() {
   try {
     if (file.size > 10000000) throw Error();
     return await file.text();
+  } finally {
+    if (file.uri.startsWith(Paths.cache.uri)) file.delete();
+  }
+}
+// Read a bank export or text-based PDF entirely on this phone. Never send
+// statement files to Supabase, OCR services or a third-party server.
+export async function pickStatement(): Promise<{ text: string; pdf: boolean } | undefined> {
+  const r = await getDocumentAsync({ copyToCacheDirectory: true });
+  if (r.canceled) return;
+  const asset = r.assets[0], file = new File(asset.uri);
+  try {
+    if (file.size > 10000000) throw Error("Select a file smaller than 10 MB.");
+    const pdf = asset.mimeType === "application/pdf" || /\.pdf$/i.test(asset.name);
+    if (pdf) {
+      let native: { extract(uri: string): Promise<string> };
+      try { native = requireNativeModule("IsabelStatement"); }
+      catch { throw Error("PDF import requires an updated Android app. Export CSV, OFX or QFX instead."); }
+      const text = await native.extract(file.uri);
+      if (!text.trim()) throw Error("This PDF has no selectable text. Export transactions or use a text-based statement.");
+      return {text,pdf};
+    }
+    if (!/\.(csv|ofx|qfx|qbo|txt)$/i.test(asset.name)) throw Error("Select a CSV, OFX, QFX, QBO or PDF statement.");
+    return {text:await file.text(),pdf};
   } finally {
     if (file.uri.startsWith(Paths.cache.uri)) file.delete();
   }
