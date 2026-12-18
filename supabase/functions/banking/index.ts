@@ -6,17 +6,43 @@ const env = (k: string) => {
   if (!v) throw Error(k);
   return v;
 };
-const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
-const site = env("PLAID_ENV");
-if (!["production", "sandbox"].includes(site)) throw Error();
-if (site === "production" && Deno.env.get("BANK_LIVE_ENABLED") !== "true") throw Error("Live banking is disabled");
-const key = await crypto.subtle.importKey(
-  "raw",
-  decodeBase64(env("BANK_KEY")),
-  "AES-GCM",
-  false,
-  ["encrypt", "decrypt"],
-);
+// Validate configuration before accepting requests. Missing secrets must not crash
+// the worker or silently enable live banking.
+const problems: string[] = [];
+const site = Deno.env.get("PLAID_ENV") ?? "";
+if (!["sandbox", "production"].includes(site)) problems.push("PLAID_ENV");
+if (site === "production" && Deno.env.get("BANK_LIVE_ENABLED") !== "true") problems.push("BANK_LIVE_ENABLED");
+for (const name of ["PLAID_CLIENT_ID", "PLAID_SECRET"]) {
+  if (!Deno.env.get(name)?.trim()) problems.push(name);
+}
+if ((Deno.env.get("BANK_ACTIVATION") ?? "").length < 32) problems.push("BANK_ACTIVATION");
+const dbUrl = Deno.env.get("SUPABASE_URL") ?? "";
+if (!dbUrl.startsWith("https://")) problems.push("SUPABASE_URL");
+let serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+if (!serviceKey) {
+  try {
+    const keys = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}");
+    if (typeof keys.default === "string") serviceKey = keys.default;
+  } catch { /* Invalid hosted key config remains unavailable. */ }
+}
+if (!serviceKey) problems.push("SUPABASE_SECRET_KEYS");
+let bankKey: Uint8Array | undefined;
+try {
+  const bytes = decodeBase64(Deno.env.get("BANK_KEY") ?? "");
+  if (bytes.length === 32) bankKey = bytes;
+} catch { /* Invalid encryption key remains unavailable. */ }
+if (!bankKey) problems.push("BANK_KEY");
+const initialize = async () => ({
+  db: createClient(dbUrl, serviceKey),
+  key: await crypto.subtle.importKey("raw", new Uint8Array(bankKey!), "AES-GCM", false, ["encrypt", "decrypt"]),
+});
+const runtime = problems.length ? null : await initialize().catch(() => {
+  problems.push("SERVER_INITIALIZATION");
+  return null;
+});
+if (!runtime) console.error("Banking configuration unavailable: " + problems.join(", "));
+const db = runtime?.db!;
+const key = runtime?.key!;
 const enc = new TextEncoder();
 async function hash(s: string) {
   return Array.from(
@@ -74,6 +100,9 @@ const ok = (value: object) =>
   Response.json(value, { headers: { "Cache-Control": "no-store" } });
 Deno.serve(async (req) => {
   try {
+    // A read-only, no-store readiness response never returns secrets or bank data.
+    if (!runtime) return Response.json({ status: "setup_required" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    if (req.method === "GET") return ok({ status: "ready", mode: site });
     if (req.method !== "POST") return new Response(null, { status: 405 });
     // Bound streamed input before allocating the complete request body.
     const reader = req.body?.getReader();
