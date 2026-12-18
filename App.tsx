@@ -277,7 +277,7 @@ export default function App() {
     if (
       (
         await authenticateAsync({
-          promptMessage: t("Unlock McCann Bank", "Déverrouiller McCann Bank"),
+          promptMessage: t("Unlock BreadWinner", "Déverrouiller BreadWinner"),
         })
       ).success
     )
@@ -286,22 +286,22 @@ export default function App() {
   if (fatal || !ready || locked)
     return (
       <SafeAreaProvider>
-        <SafeAreaView style={{flex:1,backgroundColor:"#101e2c"}}>
+        <SafeAreaView style={{flex:1,backgroundColor:"#241329"}}>
           <StatusBar style="light"/>
           <ScrollView contentContainerStyle={{flexGrow:1,justifyContent:"center",padding:30,gap:20}}>
             <View style={{alignItems:"center",gap:12}}>
-              <Ionicons name="shield-checkmark-outline" size={82} color="#d9bd87"/>
-              <Text style={{color:"#d9bd87",fontSize:34,fontWeight:"800",letterSpacing:2,textAlign:"center"}}>McCANN BANK</Text>
-              <Text style={{color:"#d9bd87",fontSize:11,letterSpacing:2,textAlign:"center"}}>PRIVATE HOUSEHOLD FINANCE</Text>
-              <Text style={{color:"#ffffff",fontSize:25,fontWeight:"700",textAlign:"center"}}>Your family. Your future.</Text>
-              <Text style={{color:"#aebdcb",textAlign:"center",lineHeight:22}}>One household. One financial home.</Text>
+              <View style={{width:104,height:104,borderRadius:26,backgroundColor:"#38203F",borderWidth:1,borderColor:"#DDB66B",alignItems:"center",justifyContent:"center"}}><Ionicons name="trending-up" size={48} color="#DDB66B"/><Text style={{color:"#DDB66B",fontWeight:"900",fontSize:24}}>BW</Text></View>
+              <Text style={{color:"#DDB66B",fontSize:34,fontWeight:"800",letterSpacing:2,textAlign:"center"}}>BreadWinner</Text>
+              <Text style={{color:"#DDB66B",fontSize:11,letterSpacing:2,textAlign:"center"}}>PRIVATE HOUSEHOLD FINANCE</Text>
+              <Text style={{color:"#ffffff",fontSize:25,fontWeight:"700",textAlign:"center"}}>Earn. Plan. Prosper.</Text>
+              <Text style={{color:"#C3A7C9",textAlign:"center",lineHeight:22}}>One household. One financial home.</Text>
             </View>
             {fatal ? <Text style={{color:"#ffffff",textAlign:"center"}}>Encrypted storage unavailable. Reopen the app.</Text> : ready ?
-              <Pressable accessibilityRole="button" onPress={()=>unlock().catch(fail)} style={{backgroundColor:"#d9bd87",borderRadius:16,padding:18,alignItems:"center"}}>
-                <Text style={{color:"#101e2c",fontWeight:"800",fontSize:16}}>Unlock household</Text>
-              </Pressable> : <ActivityIndicator color="#d9bd87"/>}
-            <Text style={{color:"#aebdcb",textAlign:"center",fontSize:12}}>Private household organizer, not a financial institution.</Text>
-            <Text style={{color:"#d9bd87",textAlign:"center",fontSize:13}}>Developed by Alan &amp; Isabel McCann</Text>
+              <Pressable accessibilityRole="button" onPress={()=>unlock().catch(fail)} style={{backgroundColor:"#DDB66B",borderRadius:16,padding:18,alignItems:"center"}}>
+                <Text style={{color:"#241329",fontWeight:"800",fontSize:16}}>Unlock household</Text>
+              </Pressable> : <ActivityIndicator color="#DDB66B"/>}
+            <Text style={{color:"#C3A7C9",textAlign:"center",fontSize:12}}>Private household organizer, not a financial institution.</Text>
+            <Text style={{color:"#DDB66B",textAlign:"center",fontSize:13}}>Developed by Alan &amp; Isabel McCann</Text>
           </ScrollView>
         </SafeAreaView>
       </SafeAreaProvider>
@@ -998,7 +998,7 @@ export default function App() {
     const choose = (pdf: boolean) => ask({
       title: pdf ? t("Import PDF statement", "Importer un relevé PDF") : t("Import bank transactions", "Importer des opérations"),
       info: t(
-        "Choose a matching account and transaction direction. The original file stays on this phone; McCann Bank reads it locally and removes its temporary copy. Set your manual account’s opening balance to the balance before the first imported transaction.",
+        "Choose a matching account and transaction direction. The original file stays on this phone; BreadWinner reads it locally and removes its temporary copy. Set your manual account’s opening balance to the balance before the first imported transaction.",
         "Choisissez le compte et le sens des opérations. Le fichier reste sur ce téléphone et sa copie temporaire est supprimée. Utilisez le solde avant la première opération importée.",
       ) + (pdf ? "\n\n" + t("PDFs with selectable text only, Android 15+. Review every transaction against the statement. Complex or scanned PDFs may need CSV or manual entry.", "PDF avec texte sélectionnable, Android 15+. Vérifiez chaque opération avec le relevé.") : ""),
       fields: [
@@ -1743,7 +1743,7 @@ export default function App() {
     <>
       <Card>
         {title(services)}
-        <Row name={t("McCann Bank updates","Mises à jour McCann Bank")} icon={network==="offline"?"cloud-offline-outline":"cloud-outline"} value={connection}
+        <Row name={t("BreadWinner updates","Mises à jour BreadWinner")} icon={network==="offline"?"cloud-offline-outline":"cloud-outline"} value={connection}
           note={d.reference?t("Last update · ","Dernière mise à jour · ")+new Date(d.reference.checked).toLocaleString(locale):t("Using built-in dates","Dates intégrées")}/>
         {rate&&<Row name="USD → CAD" value={rate.value.toLocaleString(locale,{minimumFractionDigits:4})} note={t("Bank of Canada","Banque du Canada")+" · "+rate.date} on={()=>void Linking.openURL("https://www.bankofcanada.ca/rates/exchange/daily-exchange-rates/")}/>}
         {note(t("Downloads public rates and benefit dates only. Your records stay on this phone.","Seuls les taux et les dates de versement sont téléchargés. Vos données restent sur ce téléphone."))}
